@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><title>LoL On Toilet</title>
+<html lang="tr"><head><meta charset="utf-8"><title>LoL Away</title>
 <style>
 :root{--bg:#090e17;--panel:#121b2a;--raise:#1c2839;--line:#2a3a50;--text:#f1ece0;--muted:#a3b0c2;--gold:#e2be74;--go:#36d6bd;--ease:cubic-bezier(.2,.8,.2,1)}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -70,7 +70,7 @@ chrome.webview.addEventListener('message', e => {
   const s = e.data;
   if (s.champ !== last.champ || s.lol !== last.lol) art(s.champ);
   $('say').className = s.lol ? 'on' : '';
-  $('say').querySelector('h1').textContent = s.name || 'LoL On Toilet';
+  $('say').querySelector('h1').textContent = s.name || 'LoL Away';
   $('say').querySelector('p').textContent = s.lol ? PHASE[s.phase] || 'LoL bağlı' : 'LoL kapalı';
   if (s.qr !== last.qr) $('qr').innerHTML = s.qr;
   if (s.code !== last.code) $('code').innerHTML = [...s.code].map((c, i) => `<span style="animation-delay:${i * 45}ms">${c}</span>`).join('');

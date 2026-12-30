@@ -241,15 +241,18 @@ const COLOR = { 8000: '#e0bd78', 8100: '#ee5a5a', 8200: '#9fa8ff', 8300: '#4fc3d
 let lastTab = '';
 const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt="${esc(by.champ[id]?.name)}" loading="lazy">`;
 
+// Ad yazısı: hazır font değil, kendi çizdiğimiz harfler.
+const LOGO = `<svg viewBox="0 0 184 47" role="img" aria-label="LoL Away"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="38"><stop stop-color="#fff0c4"/><stop offset=".55" stop-color="#ecc06a"/><stop offset="1" stop-color="#c98a35"/></linearGradient></defs>
+  <g stroke="url(#lg)"><path d="M5 5V34H19M47 5V34H61"/><circle cx="32" cy="25" r="8.500"/></g><g stroke="#f4efff"><path d="M74 34L86 5L98 34M105 16.500L111 34L118 18L125 34L131 16.500M155 16.500V34M163 16.500L171.500 34M180 16.500L168 43.500"/><circle cx="146.500" cy="25" r="8.500"/></g><path class="gem" d="M86 21.500l3.600 5-3.600 5-3.600-5z"/></svg>`;
 function render() {
   const c = cs();
   const usable = online && !needPair;
   const gaming = !c && S.connected && ['GameStart', 'InProgress'].includes(S.phase); // oyunda yalnızca süre
-  const tabs = gaming ? [['play', 'Oyna']] : c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm']] : [['play', 'Oyna'], ['runes', 'Rünler']];
+  const tabs = c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm']] : [['play', 'Oyna']]; // seçim dışında tek sayfa var, alt çubuk gerekmez
   if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
   const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
   $('head').hidden = usable && gaming;
-  put($('tabs'), usable && !gaming ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
+  put($('tabs'), usable && c ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
   for (const k of ['play', 'champs', 'runes', 'skins']) $(k).hidden = k !== shown;
   const inPlay = usable && shown === 'play' && S.connected, game = inPlay && ['GameStart', 'InProgress'].includes(S.phase);
   $('bg').className = game ? 'game' : '';
@@ -305,7 +308,7 @@ function renderHead(c, usable) {
   const h = $('head');
   if (!c || !usable) {
     h.className = '';
-    put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
+    put(h, `<div class="status"><b class="brand">${LOGO}</b><span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
     return showPing();
   }
   const [text, cls] = headline(c);
@@ -603,13 +606,13 @@ async function applyRunes(overwrite) {
 function renderSkins(c) {
   const el = $('skins');
   if (!c?.champion) return put(el, empty('Önce şampiyonunu kilitle', ''));
-  if (!c.skins) return put(el, spellCorner(c) + empty('Kostümler yükleniyor', ''));
+  if (!c.skins) return put(el, spells(c) + empty('Kostümler yükleniyor', ''));
   const owned = c.skins.filter(s => s.unlocked || s.chromas.some(x => x.unlocked));
-  put(el, `${spellCorner(c)}<div class="skins">${owned.map(s => {
+  put(el, `<div class="skins">${owned.map(s => {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
     return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}</span></button>
       ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk', s.chromaPreviewPath, c.champion) : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name, x.chromaPreviewPath, c.champion)).join('')}</div>` : ''}</div>`;
-  }).join('')}</div>${owned.length > 1 ? `<div class="thumbs" data-k="thumbs">${owned.map(s => {
+  }).join('')}</div>${spells(c)}${owned.length > 1 && spellOpen < 0 ? `<div class="thumbs" data-k="thumbs">${owned.map(s => {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
     return `<button class="thumb ${on ? 'on' : ''}" data-k="t${s.id}" data-card="${s.id}" data-skin="${on ? c.skin : s.unlocked ? s.id : ch[0].id}" aria-label="${esc(s.name)}"><img src="${img(s.tilePath || s.splashPath)}" alt="" loading="lazy"></button>`;
   }).join('')}</div>` : ''}`);
@@ -631,12 +634,12 @@ function fitLook() {
 }
 
 // ---------- büyü ----------
-/** Kostümün köşesinde iki küçük büyü; dokununca yanında küçük bir seçim açılır. */
-function spellCorner(c) {
+/** Kostümle küçük kostümler arasında iki büyü; dokununca küçük kostümlerin yerinde seçim açılır. */
+function spells(c) {
   if (!D) return '';
   const mode = D.queues.find(q => q.id === c.queueId)?.gameMode || 'CLASSIC';
   const pic = id => `<img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt="${esc(by.spell[id]?.name)}">`;
-  return `<div class="spellcorner" data-k="spells"><div class="two">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellOpen ? 'on' : ''}">${pic(id)}</button>`).join('')}</div>
+  return `<div class="spells" data-k="spells"><div class="two">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellOpen ? 'on' : ''}">${pic(id)}</button>`).join('')}</div>
     ${spellOpen < 0 ? '' : `<div class="pop">${D.spells.filter(s => (s.gameModes || []).includes(mode)).map(s => `<button data-spell="${s.id}" class="${c.spells[spellOpen] === s.id ? 'on' : ''}">${pic(s.id)}</button>`).join('')}</div>`}</div>`;
 }
 
@@ -677,7 +680,7 @@ document.body.addEventListener('input', async e => {
 // ---------- dokunuşlar ----------
 $('q').addEventListener('input', render);
 document.body.addEventListener('click', async e => {
-  if (spellOpen >= 0 && !e.target.closest('.spellcorner')) { spellOpen = -1; render(); }
+  if (spellOpen >= 0 && !e.target.closest('.spells')) { spellOpen = -1; render(); }
   const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#sheet')) return;
   const d = b.dataset, c = cs();
   if (d.tab) { tab = d.tab; document.querySelector('main').scrollTop = 0; return render(); }
@@ -716,7 +719,7 @@ document.body.addEventListener('click', async e => {
     }
     return act('skin', { id: +d.skin });
   }
-  if (d.slot) { spellOpen = spellOpen === +d.slot ? -1 : +d.slot; return render(); }
+  if (d.slot) { spellOpen = spellOpen === +d.slot ? -1 : +d.slot; render(); document.querySelector('.pop')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
   if (d.spell && c) {
     const s = c.spells.slice(), id = +d.spell, at = spellOpen, other = 1 - at;
     if (s[other] === id) s[other] = s[at]; // aynı büyüyse yer değiştir

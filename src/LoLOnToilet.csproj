@@ -4,7 +4,7 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <RootNamespace>LoLOnToilet</RootNamespace>
     <AssemblyName>LoLOnToilet</AssemblyName>
-    <Version>0.9.1</Version>
+    <Version>0.10.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>

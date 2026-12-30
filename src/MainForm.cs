@@ -27,7 +27,7 @@ sealed class MainForm : Form
     public MainForm(Store store, Hub hub, int port)
     {
         (_store, _hub, _port) = (store, hub, port);
-        Text = "LoL On Toilet";
+        Text = "LoL Away";
         BackColor = Color.FromArgb(9, 14, 23);
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new(96, 96); ClientSize = new(940, 560);
@@ -38,7 +38,7 @@ sealed class MainForm : Form
         var menu = new ContextMenuStrip();
         menu.Items.Add("Göster", null, (_, _) => Reveal());
         menu.Items.Add("Çıkış", null, (_, _) => { _quit = true; Close(); });
-        _tray = new NotifyIcon { Icon = Icon, Text = "LoL On Toilet", Visible = true, ContextMenuStrip = menu };
+        _tray = new NotifyIcon { Icon = Icon, Text = "LoL Away", Visible = true, ContextMenuStrip = menu };
         _tray.DoubleClick += (_, _) => Reveal();
 
         NetworkChange.NetworkAddressChanged += OnNetwork;
@@ -220,7 +220,7 @@ sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
-            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "LoL On Toilet açık", "Kapatmak için simgeye sağ tıkla.", ToolTipIcon.Info); }
+            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "LoL Away açık", "Kapatmak için simgeye sağ tıkla.", ToolTipIcon.Info); }
             return;
         }
         NetworkChange.NetworkAddressChanged -= OnNetwork;
