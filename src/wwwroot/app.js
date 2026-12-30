@@ -1,0 +1,538 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const img = p => p ? `/img?p=${encodeURIComponent(p)}` : '';
+const splash = id => id ? img(`/lol-game-data/assets/v1/champion-splashes/${id}/${id}000.jpg`) : '';
+// Telefon uygulamasının içindeysek titreşim ve yeniden bağlanma yerel taraftan yapılır.
+const iosBridge = window.webkit?.messageHandlers?.lot;
+const inApp = !!(window.LoTNative || iosBridge);
+const native = msg => window.LoTNative ? window.LoTNative.post(JSON.stringify(msg)) : iosBridge?.postMessage(msg);
+const norm = s => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[^a-z0-9ı]/g, '').replace(/ı/g, 'i');
+const plain = s => new DOMParser().parseFromString(String(s ?? '').replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent;
+
+let S = { connected: false, phase: 'None' };   // bilgisayardan gelen durum
+let D = null;                                   // şampiyonlar, rünler, büyüler, sıralar
+let presets = [];
+let by = { champ: {}, perk: {}, style: {}, spell: {} };
+let online = false, needPair = false;
+let tab = 'play', receivedAt = 0;
+let picked = 0, pickedMode = '';                // telefonda dokunulan ama henüz sunucudan dönmeyen şampiyon
+let spellSlot = 0;
+let runeChamp = 0, draft = null, dirty = false, suggestions = [], suggestKey = '';
+let sheetActions = [];
+
+const POS = { TOP: 'Üst', JUNGLE: 'Orman', MIDDLE: 'Orta', BOTTOM: 'Alt', UTILITY: 'Destek', FILL: 'Hepsi' };
+const cs = () => S.phase === 'ChampSelect' ? S.cs : null;
+
+// ---------- bağlantı ----------
+let ws, retry, lastMsg = 0, lostAt = 0;
+async function pair() {
+  const token = location.hash.slice(1);
+  if (!token) return false;
+  const r = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ token }) });
+  return r.ok;
+}
+async function loadStatic() {
+  const r = await fetch('/api/static');
+  if (r.status === 401) return 401;
+  const j = await r.json();
+  presets = j.presets || [];
+  D = j.data;
+  if (D) {
+    const map = a => Object.fromEntries((a || []).map(x => [x.id, x]));
+    by = { champ: map(D.champions), perk: map(D.perks), style: map(D.styles), spell: map(D.spells) };
+    D.champions.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+    D.champions.forEach(c => c.key = norm(c.name) + ' ' + norm(c.alias || ''));
+  }
+  return 200;
+}
+async function connect() {
+  clearTimeout(retry);
+  try {
+    // Kod yenilendiyse adresteki anahtar çerezden günceldir, o yüzden önce onu dene.
+    await pair();
+    if (await loadStatic() === 401) { needPair = true; online = false; if (inApp) native({ cmd: 'reset' }); return render(); }
+    needPair = false;
+    const mine = ws = new WebSocket(`ws://${location.host}/ws`);
+    mine.onopen = () => { online = true; lastMsg = Date.now(); render(); };
+    mine.onmessage = e => { if (mine === ws) onMessage(JSON.parse(e.data)); };
+    mine.onclose = () => { if (mine === ws) lost(); };
+  } catch { lost(); }
+}
+function lost() {
+  if (online || !lostAt) lostAt = Date.now();
+  online = false; ws = null; render();
+  clearTimeout(retry); retry = setTimeout(connect, 1500);
+}
+async function onMessage(m) {
+  lastMsg = Date.now();
+  if (m.type === 'pong') return;
+  if (m.type === 'static') { await loadStatic(); return render(); }
+  const old = S; S = m; receivedAt = performance.now();
+  transition(old);
+  render();
+}
+setInterval(() => {
+  if (!ws || ws.readyState !== 1) return;
+  if (Date.now() - lastMsg > 12000) { const w = ws; ws = null; w.close(); return lost(); }
+  ws.send('.');
+}, 4000);
+// Telefon kilitten dönünce beklemeden yeniden bağlan.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!ws || ws.readyState !== 1) connect(); else { lastMsg = Date.now() - 9000; ws.send('.'); }
+});
+addEventListener('hashchange', connect);
+
+function transition(old) {
+  const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
+  if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
+  if (now && !was) { closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellSlot = 0; }
+  if (!now && was) tab = 'play';
+  if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
+  if (now.mode !== pickedMode) {
+    picked = 0; pickedMode = now.mode;
+    if (now.mode === 'ban' || now.mode === 'pick') { buzz([200, 100, 200]); tab = 'champs'; $('q').value = ''; }
+  }
+  if (now.locked && was && !was.locked) { lockFx(now.champion, false); tab = 'runes'; }
+}
+const buzz = p => { try { if (inApp) native({ cmd: 'buzz', strong: p.length > 3 }); else navigator.vibrate?.(p); } catch { /* desteklenmiyor */ } };
+
+// ---------- komut ----------
+let chain = Promise.resolve(), locking = false;
+function act(name, body = {}, ok) {
+  const run = async () => {
+    try {
+      const r = await fetch('/api/do/' + name, { method: 'POST', body: JSON.stringify(body) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) { if (r.status !== 507) toast(j?.error || 'Olmadı, tekrar dene.', true); return { error: r.status }; }
+      if (ok) toast(ok);
+      return { data: j };
+    } catch { toast('Bilgisayara ulaşılamadı.', true); return { error: 0 }; }
+  };
+  return chain = chain.then(run);
+}
+async function lockIn(c) {
+  if (locking) return;
+  const id = choice(c), ban = c.mode === 'ban';
+  locking = true; render();
+  const r = await act('lock', { id, mode: c.mode });
+  locking = false; render();
+  if (ban && r.error === undefined) lockFx(id, true);
+}
+function lockFx(id, ban) {
+  document.getElementById('lockfx')?.remove();
+  const el = document.createElement('div');
+  el.id = 'lockfx'; if (ban) el.className = 'ban';
+  el.innerHTML = `<img src="${splash(id)}" alt=""><div><b>${esc(by.champ[id]?.name)}</b><span>${ban ? 'Yasaklandı' : 'Kilitlendi'}</span></div>`;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 1900);
+}
+let toastTimer;
+function toast(text, bad, icon) {
+  const t = $('toast'); t.replaceChildren();
+  if (icon) { const i = new Image(); i.src = icon; i.alt = ''; t.append(i); }
+  const s = document.createElement('span'); s.textContent = text; t.append(s);
+  t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', bad ? 4000 : icon ? 2800 : 1800);
+}
+// ---------- çizim ----------
+const cache = new WeakMap();
+function put(el, html) {
+  if (cache.get(el) === html) return;
+  cache.set(el, html);
+  const t = document.createElement('template'); t.innerHTML = html;
+  morph(el, t.content);
+}
+function morph(from, to) {
+  const a = [...from.childNodes], b = [...to.childNodes];
+  b.forEach((n, i) => {
+    const o = a[i];
+    if (!o) return from.append(n);
+    if (o.nodeName !== n.nodeName || o.dataset?.k !== n.dataset?.k) return o.replaceWith(n);
+    if (n.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
+    if (n.nodeName === 'IMG' && o.getAttribute('src') !== n.getAttribute('src')) o.removeAttribute('data-bad');
+    for (const x of [...o.attributes]) if (!n.hasAttribute(x.name) && x.name !== 'data-bad') o.removeAttribute(x.name);
+    for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value);
+    morph(o, n);
+  });
+  a.slice(b.length).forEach(x => x.remove());
+}
+document.addEventListener('error', e => { if (e.target.nodeName === 'IMG') e.target.setAttribute('data-bad', ''); }, true);
+
+const ICON = {
+  play: '<path d="M7 4.5v15l12-7.5z"/>', champs: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>',
+  runes: '<path d="M12 3l7 9-7 9-7-9z"/><path d="M12 8.500l2.700 3.500-2.700 3.500L9.300 12z"/>', skins: '<path d="M8 4l4 2.500L16 4l5 4-2.500 3.500L17 10.500V20H7v-9.500l-1.500 1L3 8z"/>',
+  spells: '<path d="M13 3L5 13.500h6L10.500 21 19 10h-6z"/>'
+};
+const COLOR = { 8000: '#e0bd78', 8100: '#ee5a5a', 8200: '#9fa8ff', 8300: '#4fc3d6', 8400: '#8fd67c' };
+let lastTab = '';
+const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt="${esc(by.champ[id]?.name)}" loading="lazy">`;
+
+function render() {
+  const c = cs();
+  const usable = online && !needPair;
+  const tabs = c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm'], ['spells', 'Büyüler']] : [['play', 'Oyna'], ['runes', 'Rünler']];
+  if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
+  const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
+  put($('tabs'), usable ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
+  for (const k of ['play', 'champs', 'runes', 'skins', 'spells']) $(k).hidden = k !== shown;
+  renderHead(c, usable);
+  if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
+  if (shown === 'play') renderPlay(usable);
+  if (shown === 'champs') renderChamps(c);
+  if (shown === 'runes') renderRunes(c);
+  if (shown === 'skins') renderSkins(c);
+  if (shown === 'spells') renderSpells(c);
+  if (shown !== lastTab) {
+    const el = $(shown), old = tabs.findIndex(t => t[0] === lastTab);
+    el.style.setProperty('--dir', old > at ? -1 : 1);
+    el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+    setTimeout(() => el.classList.remove('enter'), 1000);
+    lastTab = shown;
+  }
+}
+
+function headline(c) {
+  if (c.phase === 'GAME_STARTING') return ['Oyun başlıyor', ''];
+  if (c.mode === 'ban') return ['Yasaklama sırası sende', 'ban'];
+  if (c.mode === 'pick') return ['Seçim sırası sende', 'pick'];
+  if (c.locked) return [`${by.champ[c.champion]?.name || 'Şampiyon'} hazır`, ''];
+  if (c.phase === 'PLANNING') return ['Ne oynayacağını göster', ''];
+  return ['Sıranı bekliyorsun', ''];
+}
+function renderHead(c, usable) {
+  const h = $('head');
+  if (!c || !usable) {
+    h.className = '';
+    return put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span class="small muted dotline ${usable && S.connected ? 'on' : ''}">${!usable ? 'Bağlı değil' : S.connected ? 'LoL bağlı' : 'LoL kapalı'}</span></div>`);
+  }
+  const [text, cls] = headline(c);
+  h.className = 'live ' + cls;
+  const art = choice(c) || c.champion;
+  const team = t => `<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div>`;
+  put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
+    <div class="status"><b>${esc(text)}</b><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
+    <div class="teams">${team(c.myTeam)}${team(c.theirTeam)}</div>
+    ${c.bans.length ? `<div class="bans" aria-label="Yasaklananlar">${c.bans.map(champImg).join('')}</div>` : ''}`);
+  tick();
+}
+function tick() {
+  const c = cs(), el = $('clock');
+  if (el && c) {
+    const s = c.msLeft < 0 ? '' : Math.max(0, Math.ceil((c.msLeft - (performance.now() - receivedAt)) / 1000));
+    if (el.textContent !== String(s)) el.textContent = s;
+    const f = c.msLeft < 0 || !c.msTotal ? 1 : Math.min(1, Math.max(0, (c.msLeft - (performance.now() - receivedAt)) / c.msTotal));
+    $('timebar').style.transform = `scaleX(${f})`;
+    $('head').classList.toggle('hurry', s !== '' && s <= 10 && (c.mode === 'ban' || c.mode === 'pick'));
+  }
+  const r = $('rtime');
+  if (r && S.ready) {
+    const left = Math.max(0, 12 - S.ready.timer - (performance.now() - receivedAt) / 1000);
+    r.textContent = Math.ceil(left);
+    $('ringfg').style.strokeDashoffset = 283 * (1 - left / 12);
+  }
+  const q = $('qtime');
+  if (q && S.search) { const t = Math.floor(S.search.timeInQueue + (performance.now() - receivedAt) / 1000); q.textContent = mmss(t); }
+}
+setInterval(tick, 250);
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+const empty = (t, p, extra = '') => `<div class="empty"><h1>${t}</h1><p class="muted">${p}</p>${extra}</div>`;
+
+function renderPlay(usable) {
+  const el = $('play');
+  if (needPair) return put(el, empty('Bağlantı kodunu gir', 'Bilgisayardaki LoL On Toilet penceresinde yazan 6 haneli kod.', '<div class="codeform"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Bağlantı kodu"></div>'));
+  if (!usable) return put(el, empty('Bilgisayar aranıyor', 'Program açık mı, telefon aynı Wi-Fi’da mı? Bağlantı gelince kendiliğinden devam eder.', inApp && Date.now() - lostAt > 6000 ? '<div class="codeform"><button class="big alt" data-native="start">Ağda yeniden ara</button></div>' : ''));
+  if (!S.connected) return put(el, empty('LoL kapalı', 'Bilgisayarda LoL istemcisini açınca burası canlanır. Bu arada rünlerini hazırlayabilirsin.'));
+  const p = S.phase;
+  if (p === 'ReadyCheck') {
+    const a = S.ready?.playerResponse;
+    if (a === 'Accepted' || a === 'Declined') return put(el, empty(a === 'Accepted' ? 'Kabul ettin' : 'Reddettin', 'Diğer oyuncular bekleniyor.'));
+    return put(el, `<div class="ready"><h1>Maç bulundu</h1><div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" id="ringfg" cx="50" cy="50" r="45"/></svg><div class="clock" id="rtime"></div></div>
+      <button class="big" data-do="accept">Kabul et</button><button class="big alt" data-do="decline">Reddet</button></div>`), tick();
+  }
+  if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
+  if (p === 'GameStart' || p === 'InProgress') return put(el, empty('Oyun başladı', 'Masaya koş!'));
+  if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Yeniden bağlanmak için bilgisayarın başına geçmen gerekiyor.'));
+  if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, empty('Oyun bitti', 'Yeni bir sıra seçebilirsin.') + queues());
+  const L = S.lobby;
+  if (!L) return put(el, queues());
+  if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
+    return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
+      <p class="muted" style="margin-bottom:28px">Tahmini süre ${mmss(S.search?.estimatedQueueTime || 0)}. Ekranı açık tut, maç çıkınca burada kabul edeceksin.</p>
+      <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
+  }
+  const name = D?.queues.find(q => q.id === L.queueId)?.description || 'Lobi';
+  const role = (n, cur, other) => `<div class="chips roles">${Object.entries(POS).map(([k, v]) =>
+    `<button class="chip ${cur === k ? 'on' : ''}" data-role="${n}" data-v="${k}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${v}</button>`).join('')}</div>`;
+  const pen = S.search?.penalty || 0;
+  put(el, `<h2 style="font-size:20px">${esc(name)}</h2><p class="muted small">Lobide ${L.members}${L.maxMembers ? ' / ' + L.maxMembers : ''} kişi</p>
+    ${L.positions ? `<h2>Birinci rol</h2>${role('first', L.first, L.second)}${L.first === 'FILL' ? '' : `<h2>İkinci rol</h2>${role('second', L.second, L.first)}`}` : ''}
+    ${L.slots ? '<p class="info small" style="margin-top:16px" data-k="slots">Bu modda şampiyon lobide seçilir. LoL’de en son hangi şampiyonları ayarladıysan onlarla girersin.</p>' : ''}
+    <div class="stack" style="margin-top:26px">
+      ${pen ? `<p class="info small">Sıra cezan var: ${mmss(pen)}</p>` : ''}
+      ${L.leader ? `<button class="big" data-do="search" ${L.canStart ? '' : 'disabled'}>Maç ara</button>` : '<p class="info small">Aramayı lobi lideri başlatabilir.</p>'}
+      ${L.leader && !L.canStart ? '<p class="muted small">Henüz başlatılamıyor. Rollerini seç, lobideki herkesin hazır olduğuna bak.</p>' : ''}
+      <button class="big alt" data-do="leave">Lobiden çık</button></div>
+    ${L.leader ? `<h2 style="margin-top:34px">Başka bir sıraya geç</h2>${queues(L.queueId)}` : ''}`);
+}
+const ART = { 420: 266, 440: 141, 400: 103, 480: 221, 450: 201 };
+const ORDER = [420, 440, 400, 480, 450];
+function queues(cur) {
+  const list = (D?.queues || []).filter(q => q.id !== cur).sort((a, b) => {
+    const o = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
+    return o(a) - o(b);
+  });
+  if (!list.length) return empty('Sıralar yükleniyor', '');
+  return (cur ? '' : '<h2 style="font-size:20px">Ne oynuyoruz?</h2>') + `<div class="queues">${list.map((q, i) =>
+    `<button class="queue" style="--i:${i * 3}" data-k="q${q.id}" data-queue="${q.id}"><img src="${splash(ART[q.id] || 99)}" alt=""><b>${esc(q.description || q.name)}</b>${q.isRanked ? '<span class="small tag">Dereceli</span>' : ''}</button>`).join('')}</div>`;
+}
+
+// ---------- şampiyon ----------
+function choice(c) { return picked || c.selected; }
+function renderChamps(c) {
+  if (!c) return;
+  if (!D) { put($('grid'), ''); return; }
+  const ban = c.mode === 'ban';
+  $('champs').className = ban ? 'ban-mode' : '';
+  const benchOn = Array.isArray(c.bench);
+  put($('bench'), benchOn ? `<h2 style="margin-top:4px">Yedekteki şampiyonlar</h2><div class="grid">${c.bench.map(id =>
+    `<button class="champ" data-k="b${id}" data-bench="${id}"><span class="pic">${champImg(id)}</span><span class="n">${esc(by.champ[id]?.name)}</span></button>`).join('') || '<p class="muted small" style="grid-column:1/-1">Yedekte kimse yok.</p>'}</div>
+    ${c.rerolls > 0 ? `<button class="big alt" style="margin:14px 0" data-do="reroll">Zar at (${c.rerolls})</button>` : ''}` : '');
+  const done = c.mode === 'done';
+  document.querySelector('.searchbar').hidden = done;
+  if (done) {
+    put($('bar'), '');
+    put($('grid'), benchOn ? '' : `<div style="grid-column:1/-1">${empty(c.champion ? esc(by.champ[c.champion]?.name) + ' kilitlendi' : 'Bekleniyor', 'Rününü ve kostümünü alttaki sekmelerden ayarla.')}</div>`);
+    return;
+  }
+  const pool = new Set((ban ? c.bannable : c.pickable) || []);
+  const bans = new Set(c.bans);
+  const taken = new Set(ban ? [] : c.myTeam.concat(c.theirTeam).filter(p => !p.me).map(p => p.champion).filter(Boolean));
+  const q = norm($('q').value), sel = choice(c);
+  const list = D.champions.filter(x => pool.has(x.id) || (!ban && (bans.has(x.id) || taken.has(x.id)) && q)).filter(x => !q || x.key.split(' ').some(k => k.includes(q)));
+  put($('grid'), list.map((x, i) => `<button class="champ ${x.id === sel ? 'on' : ''}" data-k="c${x.id}" style="--i:${Math.min(i, 30)}" data-champ="${x.id}" ${bans.has(x.id) || taken.has(x.id) ? 'disabled' : ''}><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('')
+    || '<p class="muted" style="grid-column:1/-1">Bu isimde seçilebilir şampiyon yok.</p>');
+  const n = by.champ[sel]?.name;
+  if (ban) put($('bar'), `<button class="big red" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Yasaklanıyor…' : n ? esc(n) + ' yasakla' : 'Yasaklanacak şampiyonu seç'}</button>`);
+  else if (c.mode === 'pick') put($('bar'), `<button class="big" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Kilitleniyor…' : n ? esc(n) + ' kilitle' : 'Şampiyon seç'}</button>`);
+  else put($('bar'), `<p class="muted small">${n ? `Takımın <b>${esc(n)}</b> düşündüğünü görüyor.` : 'Dokunduğun şampiyonu takımın görür.'} Sıra gelince kilitlersin.</p>`);
+}
+
+// ---------- rün ----------
+const slotsOf = id => by.style[id]?.slots || [];
+const runeRows = id => slotsOf(id).filter(s => s.type !== 'kStatMod');
+const shardRows = id => slotsOf(id).filter(s => s.type === 'kStatMod');
+
+function toDraft(src) {
+  const st = by.style[src.primary]; if (!st) return null;
+  const ids = src.perks || [];
+  const d = { primary: src.primary, sub: src.sub, main: runeRows(src.primary).map(r => r.perks.find(p => ids.slice(0, 4).includes(p)) || 0), second: [], shards: [] };
+  runeRows(src.sub).forEach((r, i) => { const p = i && r.perks.find(x => ids.slice(4).includes(x)); if (p) d.second.push({ row: i, id: p }); });
+  d.shards = shardRows(src.primary).map((r, i) => { const v = ids[ids.length - 3 + i]; return ids.length >= 9 && r.perks.includes(v) ? v : r.perks[0]; });
+  return d;
+}
+const flat = d => [...d.main, ...d.second.slice().sort((a, b) => a.row - b.row).map(x => x.id), ...d.shards];
+const complete = d => d.main.every(Boolean) && d.second.length === 2 && d.shards.length === 3 && d.shards.every(Boolean);
+const same = (a, b) => a.primary === b.primary && a.sub === b.sub && [...a.perks].sort().join() === [...b.perks].sort().join();
+const pageSrc = p => ({ primary: p.primaryStyleId, sub: p.subStyleId, perks: p.selectedPerkIds });
+
+function ensureDraft(c) {
+  const champ = c ? (c.champion || c.selected || 0) : runeChamp;
+  if (c && champ !== runeChamp) { runeChamp = champ; if (!dirty || presets.some(p => p.champion === champ)) draft = null; }
+  if (draft && by.style[draft.primary]) return;
+  dirty = false;
+  const saved = presets.find(p => p.champion === runeChamp);
+  const cur = (S.pages || []).find(p => p.current);
+  draft = (saved && toDraft(saved)) || (cur && toDraft(pageSrc(cur))) || toDraft({ primary: D.styles[0].id, sub: D.styles[0].allowedSubStyles[0], perks: [] });
+}
+async function loadSuggestions(c) {
+  const key = runeChamp + ':' + (c?.position || '');
+  if (key === suggestKey) return;
+  suggestKey = key; suggestions = [];
+  if (!c?.position || !runeChamp) return;
+  try {
+    const r = await fetch('/api/do/suggest', { method: 'POST', body: JSON.stringify({ champion: runeChamp, position: c.position }) });
+    if (r.ok && key === suggestKey) { suggestions = (await r.json() || []).filter(s => by.style[s.primary] && by.style[s.sub]); render(); }
+  } catch { /* öneri şart değil */ }
+}
+
+function renderRunes(c) {
+  const el = $('runes');
+  if (!D) return put(el, empty('Rünler henüz yok', 'LoL istemcisi bir kez bağlanınca rünler buraya gelir.'));
+  ensureDraft(c); loadSuggestions(c);
+  const d = draft, now = { primary: d.primary, sub: d.sub, perks: flat(d) };
+  const rune = (id, attr, on, cls = '') => `<button class="rune ${cls} ${on ? 'on' : ''}" ${attr} aria-pressed="${on}" aria-label="${esc(by.perk[id]?.name)}"><img src="${img(by.perk[id]?.iconPath)}" alt=""></button>`;
+  const styles = (ids, cur, attr) => `<div class="chips">${ids.map(id => `<button class="chip ${id === cur ? 'on' : ''}" style="--c:${COLOR[id]}" ${attr}="${id}"><img src="${img(by.style[id].iconPath)}" alt="">${esc(by.style[id].name)}</button>`).join('')}</div>`;
+  const mine = presets.filter(p => p.champion === runeChamp);
+  const src = (s, i, kind, name) => `<button class="chip ${complete(d) && same(now, s) ? 'on' : ''}" data-src="${kind}" data-i="${i}"><img src="${img(by.style[s.primary]?.iconPath)}" alt="">${esc(name)}</button>`;
+  const chips = [
+    ...mine.map((p, i) => src(p, i, 'preset', '★ ' + p.name)),
+    ...suggestions.map((p, i) => src(p, i, 'suggest', `Riot önerisi ${i + 1}`)),
+    ...(S.pages || []).map((p, i) => by.style[p.primaryStyleId] ? src(pageSrc(p), i, 'page', p.name) : '')
+  ].join('');
+  const champ = by.champ[runeChamp];
+  const loaded = mine.find(p => complete(d) && same(now, p));
+  const allowed = by.style[d.primary].allowedSubStyles.filter(i => by.style[i]);
+  put(el, `
+    <div class="who">${champ ? champImg(runeChamp) : ''}<div><b>${champ ? esc(champ.name) : 'Şampiyon seçilmedi'}</b><span class="small muted">${mine.length ? `${mine.length} kayıtlı rün` : 'Kayıtlı rün yok'}</span></div>
+      ${c ? '' : `<button class="link" data-champpick>${champ ? 'Değiştir' : 'Şampiyon seç'}</button>`}
+      ${loaded ? `<button class="link" data-del="${esc(loaded.id)}">Kaydı sil</button>` : ''}</div>
+    ${chips ? `<div class="chips">${chips}</div>` : ''}
+    <h2>Ana rün yolu</h2>${styles(D.styles.map(s => s.id), d.primary, 'data-primary')}
+    <div class="tree" style="--c:${COLOR[d.primary]}">${runeRows(d.primary).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-main="${i}" data-p="${p}"`, d.main[i] === p, i ? '' : 'key')).join('')}</div>`).join('')}</div>
+    <h2>İkinci rün yolu <span class="muted small">(farklı sıralardan 2 rün)</span></h2>${styles(allowed, d.sub, 'data-sub')}
+    <div class="tree" style="--c:${COLOR[d.sub]}">${runeRows(d.sub).slice(1).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-second="${i + 1}" data-p="${p}"`, d.second.some(x => x.id === p))).join('')}</div>`).join('')}</div>
+    <h2>Ek özellikler</h2>
+    <div class="tree" style="--c:#e2be74">${shardRows(d.primary).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-shard="${i}" data-p="${p}"`, d.shards[i] === p, 'shard')).join('')}</div>`).join('')}</div>`);
+  const active = (S.pages || []).find(p => p.current);
+  const applied = active && complete(d) && same(now, pageSrc(active));
+  put($('bar'), `<button class="big alt side" data-save ${complete(d) && runeChamp ? '' : 'disabled'}>Kaydet</button>
+    <button class="big" data-apply ${complete(d) && S.connected && !applied ? '' : 'disabled'}>${applied ? 'Bu rün takılı' : complete(d) ? 'Rünü tak' : 'Rünü tamamla'}</button>`);
+}
+function runeTap(b) {
+  const p = +b.dataset.p, d = draft;
+  if (b.dataset.main) d.main[+b.dataset.main] = p;
+  else if (b.dataset.shard) d.shards[+b.dataset.shard] = p;
+  else {
+    const row = +b.dataset.second, at = d.second.findIndex(x => x.row === row);
+    if (at >= 0) d.second[at] = { row, id: p };
+    else { if (d.second.length === 2) d.second.shift(); d.second.push({ row, id: p }); }
+  }
+  dirty = true;
+  const k = by.perk[p]; if (k) toast(k.name + (b.dataset.shard ? '' : ': ' + short(plain(k.shortDesc))), false, img(k.iconPath));
+  render();
+}
+const short = s => s.length > 120 ? s.slice(0, 117) + '…' : s;
+
+async function applyRunes(overwrite) {
+  const d = draft, now = { primary: d.primary, sub: d.sub, perks: flat(d) };
+  const page = (S.pages || []).find(p => same(now, pageSrc(p)) && p.isValid !== false);
+  if (page && !overwrite) return act('page', { id: page.id }, 'Rün takıldı');
+  const r = await act('runes', { ...now, name: by.champ[runeChamp]?.name || 'Rün', overwrite: overwrite || 0 }, 'Rün takıldı');
+  if (r?.error === 507) {
+    const own = (S.pages || []).filter(p => p.isEditable);
+    if (!own.length) return toast('Boş rün sayfan yok.', true);
+    sheet('Boş rün sayfan yok', 'Hangi sayfanın üzerine yazayım? Sonraki rünler de aynı sayfaya gider, diğerlerine dokunulmaz.',
+      own.map(p => ({ label: p.name, run: () => applyRunes(p.id) })));
+  } else if (!r?.error) { dirty = false; }
+}
+
+// ---------- kostüm ----------
+function renderSkins(c) {
+  const el = $('skins');
+  if (!c?.champion) return put(el, empty('Önce şampiyonunu kilitle', 'Kostümlerin seçtiğin şampiyona göre burada çıkar.'));
+  if (!c.skins) return put(el, empty('Kostümler yükleniyor', ''));
+  const owned = c.skins.filter(s => s.unlocked || s.chromas.some(x => x.unlocked));
+  put(el, `<div class="skins">${owned.map(s => {
+    const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
+    return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}<small>${on ? 'Seçili' : 'Seçmek için dokun'}</small></span></button>
+      ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk') : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name)).join('')}</div>` : ''}</div>`;
+  }).join('')}</div><p class="muted small" style="margin-top:16px;text-align:center">Sadece sahip olduğun kostümler gösteriliyor.</p>`);
+}
+function dot(id, colors, cur, label) {
+  const ok = (colors || []).filter(x => /^#[0-9a-f]{3,8}$/i.test(x));
+  const [a, b] = [ok[0] || '#9fb0b5', ok[1] || ok[0] || '#33424a'];
+  return `<button class="dot ${id === cur ? 'on' : ''}" data-skin="${id}" aria-label="${esc(label)}" style="background:linear-gradient(135deg,${a} 50%,${b} 50%)"></button>`;
+}
+
+// ---------- büyü ----------
+function renderSpells(c) {
+  if (!c || !D) return;
+  const mode = D.queues.find(q => q.id === c.queueId)?.gameMode || 'CLASSIC';
+  const list = D.spells.filter(s => (s.gameModes || []).includes(mode));
+  put($('spells'), `<div class="spellpair">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellSlot ? 'on' : ''}"><img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt=""><span><span class="small muted">${i ? 'F' : 'D'} tuşu</span><br><b>${esc(by.spell[id]?.name || 'Boş')}</b></span></button>`).join('')}</div>
+    <div class="grid">${list.map(s => `<button class="champ ${c.spells.includes(s.id) ? 'on' : ''}" data-spell="${s.id}"><span class="pic"><img src="${img(s.iconPath)}" alt=""></span><span class="n">${esc(s.name)}</span></button>`).join('')}</div>`);
+}
+
+// ---------- alt pencere ----------
+function sheet(title, text, options, html = '') {
+  sheetActions = options;
+  $('sheet').innerHTML = `<div class="sheet"><h1>${esc(title)}</h1>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
+    ${options.map((o, i) => `<button class="${o.main ? 'big' : 'queue mini'}" data-opt="${i}">${esc(o.label)}</button>`).join('')}<button class="big alt" data-close>Vazgeç</button></div>`;
+  $('sheet').hidden = false;
+}
+const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };
+$('sheet').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (e.target === $('sheet') || b?.dataset.close !== undefined) return closeSheet();
+  if (b?.dataset.opt) { const run = sheetActions[+b.dataset.opt].run; const v = $('name')?.value; closeSheet(); run(v); }
+  if (b?.dataset.runechamp) { runeChamp = +b.dataset.runechamp; draft = null; dirty = false; closeSheet(); render(); }
+});
+$('sheet').addEventListener('input', e => { if (e.target.id === 'rq') put($('rgrid'), champGrid(e.target.value)); });
+const champGrid = v => D.champions.filter(x => x.id < 3000 && x.key.includes(norm(v))).map(x => `<button class="champ" data-k="r${x.id}" data-runechamp="${x.id}"><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('');
+
+// ---------- bağlantı kodu ----------
+document.body.addEventListener('input', async e => {
+  if (e.target.id !== 'code') return;
+  const v = e.target.value = e.target.value.replace(/\D/g, '');
+  if (v.length !== 6) return;
+  try {
+    const r = await fetch('/api/code', { method: 'POST', body: JSON.stringify({ code: v }) });
+    if (!r.ok) { e.target.value = ''; return toast('Kod yanlış. Bilgisayardaki güncel koda bak.', true); }
+    location.hash = (await r.json()).token; // değişince connect() çalışır
+  } catch { toast('Bilgisayara ulaşılamadı.', true); }
+});
+
+// ---------- dokunuşlar ----------
+$('q').addEventListener('input', render);
+document.body.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#sheet')) return;
+  const d = b.dataset, c = cs();
+  if (d.tab) { tab = d.tab; document.querySelector('main').scrollTop = 0; return render(); }
+  if (d.do) return act(d.do);
+  if (d.queue) return act('lobby', { queueId: +d.queue });
+  if (d.role) {
+    const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v };
+    if (v.first === 'FILL') v.second = 'UNSELECTED'; else if (!v.second || v.second === 'UNSELECTED') v.second = 'FILL';
+    return act('positions', v);
+  }
+  if (d.champ && c) {
+    picked = +d.champ; render();
+    const r = await act('hover', { id: picked, mode: c.mode });
+    if (r?.error !== undefined) { picked = 0; render(); }
+    return;
+  }
+  if (d.lock !== undefined && c) return lockIn(c);
+  if (d.native) return native({ cmd: d.native });
+  if (d.bench) return act('bench', { id: +d.bench });
+  if (d.skin) return act('skin', { id: +d.skin }, 'Kostüm seçildi');
+  if (d.slot) { spellSlot = +d.slot; return render(); }
+  if (d.spell && c) {
+    const s = c.spells.slice(), id = +d.spell, other = 1 - spellSlot;
+    if (s[other] === id) s[other] = s[spellSlot]; // aynı büyüyse yer değiştir
+    s[spellSlot] = id;
+    return act('spells', { spell1: s[0], spell2: s[1] });
+  }
+  if (d.p) return runeTap(b);
+  if (d.primary) {
+    const id = +d.primary; if (id === draft.primary) return;
+    const sub = by.style[id].allowedSubStyles.includes(draft.sub) ? draft.sub : by.style[id].allowedSubStyles[0];
+    draft = { ...draft, primary: id, main: runeRows(id).map(() => 0), sub, second: sub === draft.sub ? draft.second : [] }; dirty = true; return render();
+  }
+  if (d.sub) { if (+d.sub !== draft.sub) { draft.sub = +d.sub; draft.second = []; dirty = true; render(); } return; }
+  if (d.src) {
+    const s = d.src === 'preset' ? presets.filter(p => p.champion === runeChamp)[+d.i] : d.src === 'suggest' ? suggestions[+d.i] : pageSrc(S.pages[+d.i]);
+    const n = s && toDraft(s); if (n) { draft = n; dirty = false; render(); } return;
+  }
+  if (d.apply !== undefined) return applyRunes();
+  if (d.save !== undefined) {
+    const now = { champion: runeChamp, primary: draft.primary, sub: draft.sub, perks: flat(draft) };
+    const mine = presets.filter(p => p.champion === runeChamp);
+    const store = async p => { const r = await act('preset-save', p, 'Kaydedildi'); if (r?.data) { presets = r.data; dirty = false; render(); } };
+    return sheet('Rünü kaydet', `${by.champ[runeChamp].name} seçtiğinde bu rün hazır gelir.`,
+      [{ label: 'Yeni kayıt oluştur', main: true, run: name => store({ ...now, name: (name || '').trim() || 'Rünüm' }) },
+       ...mine.map(p => ({ label: `“${p.name}” kaydını güncelle`, run: () => store({ ...now, id: p.id, name: p.name }) }))],
+      `<input id="name" maxlength="24" placeholder="Kayıt adı" value="${esc(by.perk[draft.main[0]]?.name?.slice(0, 24))}" aria-label="Kayıt adı">`);
+  }
+  if (d.del) {
+    const p = presets.find(x => x.id === d.del);
+    return sheet('Kayıt silinsin mi?', `“${p.name}” silinecek. LoL’deki rün sayfalarına dokunulmaz.`,
+      [{ label: 'Sil', run: async () => { const r = await act('preset-delete', { id: p.id }, 'Silindi'); if (r?.data) { presets = r.data; render(); } } }]);
+  }
+  if (d.champpick !== undefined) return sheet('Hangi şampiyon?', '', [], `<input id="rq" type="search" placeholder="Şampiyon ara" aria-label="Şampiyon ara"><div class="grid" id="rgrid" style="min-height:40dvh;align-content:start">${champGrid('')}</div>`);
+});
+
+render();
+connect();

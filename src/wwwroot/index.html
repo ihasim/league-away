@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090e17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LoL On Toilet">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<title>LoL On Toilet</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="head"></header>
+<main>
+  <section id="play"></section>
+  <section id="champs" hidden>
+    <div class="searchbar"><input id="q" type="search" placeholder="Şampiyon ara" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Şampiyon ara"></div>
+    <div id="bench"></div>
+    <div id="grid" class="grid"></div>
+  </section>
+  <section id="runes" hidden></section>
+  <section id="skins" hidden></section>
+  <section id="spells" hidden></section>
+</main>
+<div id="bar"></div>
+<nav id="tabs"></nav>
+<div id="sheet" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

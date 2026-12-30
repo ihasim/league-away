@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+*.p12
+*.pass
+mobile/android/out/
+mobile/ios/Payload/
+mobile/ios/sim/
+*.ipa
+*.apk
