@@ -25,6 +25,20 @@ const cs = () => S.phase === 'ChampSelect' ? S.cs : null;
 
 // ---------- bağlantı ----------
 let ws, retry, lastMsg = 0, lostAt = 0;
+// Telefon-bilgisayar gidiş dönüş süresi: yanıtlar sırayla gelir, son üç ölçümün ortancası gösterilir.
+let asked = [], pings = [];
+function ask() { asked.push(performance.now()); ws.send('.'); }
+function answered() {
+  if (!asked.length) return;
+  pings = [...pings.slice(-2), performance.now() - asked.shift()];
+  showPing();
+}
+function showPing() {
+  const el = $('ping'); if (!el) return;
+  const ms = online && pings.length ? Math.max(1, Math.round([...pings].sort((a, b) => a - b)[pings.length >> 1])) : 0;
+  el.textContent = ms ? ms + ' ms' : '';
+  el.className = ms > 250 ? 'bad' : ms > 100 ? 'mid' : '';
+}
 async function pair() {
   const token = location.hash.slice(1);
   if (!token) return false;
@@ -53,7 +67,7 @@ async function connect() {
     if (await loadStatic() === 401) { needPair = true; online = false; if (inApp) native({ cmd: 'reset' }); return render(); }
     needPair = false;
     const mine = ws = new WebSocket(`ws://${location.host}/ws`);
-    mine.onopen = () => { online = true; lastMsg = Date.now(); render(); };
+    mine.onopen = () => { online = true; lastMsg = Date.now(); asked = []; pings = []; render(); ask(); };
     mine.onmessage = e => { if (mine === ws) onMessage(JSON.parse(e.data)); };
     mine.onclose = () => { if (mine === ws) lost(); };
   } catch { lost(); }
@@ -65,7 +79,7 @@ function lost() {
 }
 async function onMessage(m) {
   lastMsg = Date.now();
-  if (m.type === 'pong') return;
+  if (m.type === 'pong') return answered();
   if (m.type === 'static') { await loadStatic(); return render(); }
   const old = S; S = m; receivedAt = performance.now();
   transition(old);
@@ -74,12 +88,12 @@ async function onMessage(m) {
 setInterval(() => {
   if (!ws || ws.readyState !== 1) return;
   if (Date.now() - lastMsg > 12000) { const w = ws; ws = null; w.close(); return lost(); }
-  ws.send('.');
-}, 4000);
+  ask();
+}, 2000);
 // Telefon kilitten dönünce beklemeden yeniden bağlan.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (!ws || ws.readyState !== 1) connect(); else { lastMsg = Date.now() - 9000; ws.send('.'); }
+  if (!ws || ws.readyState !== 1) connect(); else { lastMsg = Date.now() - 9000; ask(); }
 });
 addEventListener('hashchange', connect);
 
@@ -214,16 +228,17 @@ function renderHead(c, usable) {
   const h = $('head');
   if (!c || !usable) {
     h.className = '';
-    return put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
+    put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
+    return showPing();
   }
   const [text, cls] = headline(c);
   h.className = 'live ' + cls;
   const art = choice(c) || c.champion;
   const team = t => `<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div>`;
   put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
-    <div class="status"><b>${esc(text)}</b><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
+    <div class="status"><b>${esc(text)}</b><span id="ping"></span><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
     <div class="teams">${team(c.myTeam)}${team(c.theirTeam)}</div>`);
-  tick();
+  tick(); showPing();
 }
 function tick() {
   const c = cs(), el = $('clock');

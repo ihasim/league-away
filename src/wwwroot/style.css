@@ -20,6 +20,7 @@ header>div:not(.shade){position:relative}
 .status{display:flex;align-items:center;gap:10px;min-height:34px}
 .status b{font-size:19px;flex:1;min-width:0;line-height:1.2}
 .brand{color:var(--gold)}
+#ping{font-size:14px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}#ping.mid{color:var(--gold)}#ping.bad{color:var(--ban)}
 .dotline{display:flex;align-items:center;gap:7px}
 .dotline::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--muted)}
 .dotline.on::before{background:var(--go);box-shadow:0 0 10px var(--go)}
