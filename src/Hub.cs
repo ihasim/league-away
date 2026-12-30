@@ -130,7 +130,7 @@ public sealed class Hub(Store store)
         return o;
     }
 
-    static int I(JsonNode? n, string key) => n?[key] is JsonValue v && v.TryGetValue(out double d) ? (int)d : 0;
+    static int I(JsonNode? n, string key) => n?[key] is not JsonValue v ? 0 : v.TryGetValue(out double d) ? (int)d : v.TryGetValue(out int i) ? i : 0;
     static bool B(JsonNode? n, string key) => n?[key] is JsonValue v && v.TryGetValue(out bool b) && b;
     static string S(JsonNode? n, string key) => n?[key]?.ToString() ?? "";
 
@@ -227,9 +227,51 @@ public sealed class Hub(Store store)
             st["cs"] = await BuildChampSelect(lcu, cs);
         else { _skinsFor = 0; _skins = null; }
 
+        if (phase is "GameStart" or "InProgress" or "Reconnect") st["game"] = await BuildGame(lcu);
+        else if (phase != "ChampSelect") { _game = null; _startedAt = 0; _gameSeen = 0; }
+
         if (await lcu.TryGet("/lol-perks/v1/pages") is JsonArray pages)
             st["pages"] = Pick(pages, "id", "name", "current", "isEditable", "isValid", "primaryStyleId", "subStyleId", "selectedPerkIds");
         return st;
+    }
+
+    // ---------- oyun sırası ----------
+
+    JsonObject? _game;                 // seçim ekranından hatırlanan şampiyon
+    long _startedAt, _gameSeen, _clockAsked;
+    static readonly HttpClient Live = new(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true, UseProxy = false })
+    {
+        // Riot'un oyun içi resmi yerel API'si; yalnızca bu bilgisayardan erişilir.
+        BaseAddress = new Uri(Environment.GetEnvironmentVariable("LOT_LIVE") ?? "https://127.0.0.1:2999"), Timeout = TimeSpan.FromMilliseconds(900)
+    };
+
+    async Task<JsonObject> BuildGame(Lcu lcu)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (_gameSeen == 0) _gameSeen = now;
+        // Program oyun sırasında açıldıysa şampiyonu istemciden öğren.
+        if (I(_game, "champion") == 0 && await lcu.TryGet("/lol-gameflow/v1/session") is { } flow)
+        {
+            var puuid = S(await lcu.TryGet("/lol-summoner/v1/current-summoner"), "puuid");
+            var data = flow["gameData"];
+            var mine = new[] { "teamOne", "teamTwo" }.SelectMany(k => data?[k] as JsonArray ?? []).FirstOrDefault(p => puuid.Length > 0 && S(p, "puuid") == puuid);
+            _game = new JsonObject { ["champion"] = I(mine, "championId"), ["queueId"] = I(data?["queue"], "id") };
+        }
+        if (now - _clockAsked > (_startedAt == 0 ? 2500 : 10_000))
+        {
+            _clockAsked = now;
+            try
+            {
+                var time = Num(JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/gamestats")), "gameTime");
+                var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(time * 1000);
+                if (time > 0 && Math.Abs(start - _startedAt) > 1500) _startedAt = start;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { } // oyun daha yükleniyor
+        }
+        var g = (JsonObject)(_game ?? new JsonObject()).DeepClone();
+        g["startedAt"] = _startedAt;
+        g["loading"] = _startedAt == 0 && now - _gameSeen < 360_000;
+        return g;
     }
 
     public static IEnumerable<JsonNode> Actions(JsonNode session) =>
@@ -257,12 +299,26 @@ public sealed class Hub(Store store)
         var turns = Actions(s).Where(a => B(a, "isInProgress") && S(a, "type") == "pick").Select(a => I(a, "actorCellId")).ToHashSet();
 
         // Takım arkadaşlarının adını özellikle göndermiyoruz: dereceli seçimde Riot isimleri gizliyor.
+        var groups = (s["actions"] as JsonArray ?? []).OfType<JsonArray>().Select(g => g.OfType<JsonNode>().Where(a => S(a, "type") == "pick").ToList()).Where(g => g.Count > 0).ToList();
+        var picks = groups.SelectMany(g => g).ToList();
+        // Herkes aynı anda seçiyorsa sıra diye bir şey yok.
+        int Order(int c, bool mine) => groups.Count < 2 ? 0 : picks.Where(a => B(a, "isAllyAction") == mine).ToList().FindIndex(a => I(a, "actorCellId") == c) + 1;
+        bool Done(int c) => picks.Any(a => I(a, "actorCellId") == c && B(a, "completed"));
+        var waiting = groups.Where(g => g.Any(a => !B(a, "completed"))).ToList();
+        bool next = waiting.Count > 1 && waiting[0].Any(a => B(a, "isInProgress")) && waiting[1].Any(a => I(a, "actorCellId") == cell);
+        JsonObject? Swap(string key, int c) => (s[key] as JsonArray ?? []).FirstOrDefault(w => I(w, "cellId") == c) is { } w ? Copy(w, "id", "state") : null;
+
         JsonArray Team(string key) => new((s[key] as JsonArray ?? []).Select(p => (JsonNode)new JsonObject
         {
             ["me"] = key == "myTeam" && I(p, "cellId") == cell,
             ["champion"] = I(p, "championId"),
             ["intent"] = I(p, "championPickIntent"),
             ["position"] = S(p, "assignedPosition"),
+            ["cell"] = I(p, "cellId"),
+            ["order"] = Order(I(p, "cellId"), key == "myTeam"),
+            ["done"] = Done(I(p, "cellId")),
+            ["swapOrder"] = key == "myTeam" ? Swap("pickOrderSwaps", I(p, "cellId")) : null,
+            ["swapRole"] = key == "myTeam" ? Swap("positionSwaps", I(p, "cellId")) : null,
             ["turn"] = turns.Contains(I(p, "cellId"))
         }).ToArray());
 
@@ -271,6 +327,10 @@ public sealed class Hub(Store store)
             foreach (var b in s["bans"]?[k] as JsonArray ?? []) if (b is not null) bans.Add((int)b.GetValue<double>());
         foreach (var a in Actions(s)) if (S(a, "type") == "ban" && B(a, "completed")) bans.Add(I(a, "championId"));
         bans.Remove(0); bans.Remove(-1);
+
+        // Takımlara göre yasaklar, yasaklama sırasıyla.
+        JsonArray Bans(bool mine) => new(Actions(s).Where(a => S(a, "type") == "ban" && B(a, "completed") && I(a, "championId") > 0 && B(a, "isAllyAction") == mine)
+            .Select(a => (JsonNode)I(a, "championId")).ToArray());
 
         var me = (s["myTeam"] as JsonArray ?? []).FirstOrDefault(p => I(p, "cellId") == cell);
         int champ = I(me, "championId");
@@ -295,8 +355,16 @@ public sealed class Hub(Store store)
         }
         else if (champ == 0) { _skins = null; _skinsFor = 0; }
 
+        _game = new JsonObject
+        {
+            ["champion"] = champ, ["queueId"] = I(s, "queueId"),
+            ["art"] = (_skins as JsonArray)?.FirstOrDefault(k => I(k, "id") == I(me, "selectedSkinId") || (k?["chromas"] as JsonArray ?? []).Any(c => I(c, "id") == I(me, "selectedSkinId")))?["splashPath"]?.ToString()
+        };
         return new JsonObject
         {
+            ["next"] = next,
+            ["myBans"] = Bans(true),
+            ["theirBans"] = Bans(false),
             ["phase"] = S(t, "phase"),
             ["msLeft"] = B(t, "isInfinite") ? -1 : Math.Max(0, left),
             ["msTotal"] = Num(t, "totalTimeInPhase"),
@@ -366,7 +434,7 @@ public sealed class Hub(Store store)
             {
                 var r = await ws.ReceiveAsync(buf, ct);
                 if (r.MessageType == WebSocketMessageType.Close) break;
-                await SendTo(id, phone, "{\"type\":\"pong\"}"u8.ToArray());
+                await SendTo(id, phone, Encoding.UTF8.GetBytes($"{{\"type\":\"pong\",\"now\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}}}"));
             }
         }
         catch (Exception e) when (e is WebSocketException or OperationCanceledException or IOException) { }
@@ -427,6 +495,10 @@ public sealed class Hub(Store store)
                 case "skin": await Selection(lcu, new JsonObject { ["selectedSkinId"] = I(a, "id") }); return null;
                 case "spells": await Selection(lcu, new JsonObject { ["spell1Id"] = I(a, "spell1"), ["spell2Id"] = I(a, "spell2") }); return null;
                 case "bench": await lcu.Send(HttpMethod.Post, $"/lol-champ-select/v1/session/bench/swap/{I(a, "id")}"); return null;
+                case "swap":
+                    var list = S(a, "kind") switch { "order" => "pick-order-swaps", "role" => "position-swaps", _ => throw new FormatException() };
+                    var act = S(a, "act") is "request" or "accept" or "decline" or "cancel" ? S(a, "act") : throw new FormatException();
+                    await lcu.Send(HttpMethod.Post, $"/lol-champ-select/v1/session/{list}/{I(a, "id")}/{act}"); return null;
                 case "reroll": await lcu.Send(HttpMethod.Post, "/lol-champ-select/v1/session/my-selection/reroll"); return null;
                 case "page": await lcu.Send(HttpMethod.Put, "/lol-perks/v1/currentpage", I(a, "id")); return null;
                 case "runes": await ApplyRunes(lcu, a); return null;

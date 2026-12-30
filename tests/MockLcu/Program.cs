@@ -22,7 +22,7 @@ var queues = new JsonArray(F("cd-queues.json").AsArray().Where(q => new[] { 400,
 }).ToArray());
 
 var gate = new object();
-string phase = "None"; JsonObject lobby = null, session = null, ready = null; bool canAdd = true, stuck = false; int nextPage = 100;
+DateTime started = default; string phase = "None"; JsonObject lobby = null, session = null, ready = null; bool canAdd = true, stuck = false; int nextPage = 100;
 var pages = new JsonArray(Page(1, "Benim Sayfam", 8100, 8300, [8112, 8139, 8138, 8135, 8304, 8345, 5008, 5008, 5001]));
 var log = new ConcurrentQueue<string>();
 JsonObject Page(int id, string name, int p, int s, int[] ids) => new()
@@ -32,6 +32,8 @@ JsonArray Members(int n) => new(Enumerable.Range(0, n).Reverse().Select(i => (Js
 JsonObject Session(string ph)
 {
     JsonNode Act(int id, int cell, string type, int champ, bool done, bool prog) => new JsonObject { ["id"] = id, ["actorCellId"] = cell, ["type"] = type, ["championId"] = champ, ["completed"] = done, ["isInProgress"] = prog, ["isAllyAction"] = cell < 5 };
+    JsonNode P(int cell) => Act(10 + cell, cell, "pick", 0, false, false);
+    JsonNode Sw(int id, int cell, string st) => new JsonObject { ["id"] = id, ["cellId"] = cell, ["state"] = st };
     JsonNode Pl(int cell, int intent, string pos) => new JsonObject { ["cellId"] = cell, ["championId"] = 0, ["championPickIntent"] = intent, ["assignedPosition"] = pos, ["selectedSkinId"] = 0, ["spell1Id"] = 14, ["spell2Id"] = 4, ["gameName"] = "GIZLI-ISIM" };
     return new JsonObject
     {
@@ -41,12 +43,14 @@ JsonObject Session(string ph)
         ["actions"] = new JsonArray(
             new JsonArray(Enumerable.Range(0, 10).Select(i => Act(i, i, "ban", 0, false, true)).ToArray()),
             new JsonArray(Act(100, -1, "ten_bans_reveal", 0, false, false)),
-            new JsonArray(Act(10, 0, "pick", 0, false, false)), new JsonArray(Act(12, 2, "pick", 0, false, false))),
+            new JsonArray(P(0)), new JsonArray(P(5), P(6)), new JsonArray(P(1), P(2)), new JsonArray(P(7), P(8)), new JsonArray(P(3), P(4)), new JsonArray(P(9))),
+        ["pickOrderSwaps"] = new JsonArray(Sw(31, 1, "AVAILABLE"), Sw(33, 3, "AVAILABLE")), ["positionSwaps"] = new JsonArray(Sw(41, 1, "AVAILABLE"), Sw(44, 4, "AVAILABLE")),
         ["myTeam"] = new JsonArray(Pl(0, 0, "top"), Pl(1, 64, "jungle"), Pl(2, 0, "middle"), Pl(3, 0, "bottom"), Pl(4, 412, "utility")),
         ["theirTeam"] = new JsonArray(Enumerable.Range(5, 5).Select(i => Pl(i, 0, "")).ToArray())
     };
 }
 JsonObject Timer(string ph, int ms) => new() { ["phase"] = ph, ["adjustedTimeLeftInPhase"] = ms, ["totalTimeInPhase"] = ms, ["isInfinite"] = false, ["internalNowInEpochMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+void Finish(int cell, int ch) { var a = Acts().First(x => (int)x["id"] == 10 + cell); a["completed"] = true; a["isInProgress"] = false; a["championId"] = ch; session[cell < 5 ? "myTeam" : "theirTeam"][cell % 5]["championId"] = ch; }
 IEnumerable<JsonNode> Acts() => session["actions"].AsArray().SelectMany(g => g.AsArray());
 JsonNode Me() => session["myTeam"][2];
 
@@ -73,14 +77,20 @@ app.Run(async c =>
             case "ban": session["timer"] = Timer("BAN_PICK", 27000); break;
             case "pick":
                 foreach (var a in Acts().Where(a => (string)a["type"] == "ban")) { a["completed"] = true; a["isInProgress"] = false; if ((int)a["championId"] == 0) a["championId"] = 20 + (int)a["id"]; }
-                var pk = Acts().First(a => (int)a["id"] == 12); pk["isInProgress"] = true; session["timer"] = Timer("BAN_PICK", 27000); break;
+                var pk = Acts().First(a => (int)a["id"] == 12); pk["isInProgress"] = true; Finish(0, 86); Finish(5, 157); Finish(6, 22); session["timer"] = Timer("BAN_PICK", 27000); break;
+            case "open": Acts().First(a => (int)a["id"] == 10)["isInProgress"] = true; session["timer"] = Timer("BAN_PICK", 27000); foreach (var a in Acts().Where(a => (string)a["type"] == "ban")) { a["completed"] = true; a["isInProgress"] = false; if ((int)a["championId"] == 0) a["championId"] = 20 + (int)a["id"]; } break;
+            case "enemy": Finish(0, 86); foreach (var i in new[] { 15, 16 }) Acts().First(a => (int)a["id"] == i)["isInProgress"] = true; break;
+            case "rest": Finish(1, 64); Finish(7, 99); Finish(8, 11); Finish(3, 51); Finish(4, 412); Finish(9, 122); break;
+            case "ask": session["pickOrderSwaps"][1]["state"] = "RECEIVED"; break;
             case "full": canAdd = false; pages = new JsonArray(pages.Where(x => !((string)x["name"]).StartsWith("LoT ")).Select(x => x.DeepClone()).ToArray()); break;
             case "stuck": stuck = !stuck; break;
-            case "game": phase = "InProgress"; session = null; break;
+            case "game": phase = "InProgress"; session = null; started = DateTime.UtcNow.AddMinutes(-12.4); break;
+            case "loading": phase = "InProgress"; session = null; started = default; break;
             case "aram": phase = "ChampSelect"; session = Session("BAN_PICK"); session["queueId"] = 450; session["actions"] = new JsonArray(); session["benchEnabled"] = true; session["benchChampions"] = new JsonArray(new JsonObject { ["championId"] = 99 }, new JsonObject { ["championId"] = 22 }); session["allowRerolling"] = true; session["rerollsRemaining"] = 1; Me()["championId"] = 103; Me()["selectedSkinId"] = 103000; break;
         }
         await c.Response.WriteAsync(string.Join("\n", log)); return;
     }
+    if (p == "/liveclientdata/gamestats") { if (started == default) { c.Response.StatusCode = 404; return; } await c.Response.WriteAsync($"{{\"gameTime\":{(DateTime.UtcNow - started).TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"); return; }
     if (c.Request.Headers.Authorization != basic) { c.Response.StatusCode = 401; return; }
     if (c.WebSockets.IsWebSocketRequest)
     {
@@ -145,12 +155,21 @@ app.Run(async c =>
             case "PATCH /lol-champ-select/v1/session/my-selection": foreach (var kv in body.AsObject()) Me()[kv.Key] = kv.Value.DeepClone(); code = 204; break;
             case "POST /lol-champ-select/v1/session/my-selection/reroll": session["rerollsRemaining"] = 0; code = 204; break;
             case "GET /lol-perks/v1/pages": res = pages; break;
+            case "GET /lol-summoner/v1/current-summoner": res = new JsonObject { ["puuid"] = "p0" }; break;
+            case "GET /lol-gameflow/v1/session": res = new JsonObject { ["gameData"] = new JsonObject { ["queue"] = new JsonObject { ["id"] = 450 }, ["teamOne"] = new JsonArray(), ["teamTwo"] = new JsonArray(new JsonObject { ["puuid"] = "p0", ["championId"] = 64 }) } }; break;
             case "GET /lol-perks/v1/inventory": res = new JsonObject { ["canAddCustomPage"] = canAdd }; break;
             case "POST /lol-perks/v1/pages": if (!canAdd) { Fail(400, "Max pages reached"); break; } var np = body.DeepClone(); np["id"] = nextPage++; np["isEditable"] = true; np["isValid"] = true; np["current"] = false; pages.Add(np); res = np; break;
             case "PUT /lol-perks/v1/currentpage": foreach (var x in pages) x["current"] = (int)x["id"] == (int)body; code = 204; break;
             default:
                 var s = p.Split('/');
-                if (p.StartsWith("/lol-champ-select/v1/session/actions/"))
+                if (p.Contains("-swaps/") && m == "POST")
+                {
+                    var w = session[p.Contains("pick-order") ? "pickOrderSwaps" : "positionSwaps"].AsArray().First(x => (int)x["id"] == int.Parse(s[5]));
+                    var want = s[6] is "request" ? "AVAILABLE" : s[6] is "cancel" ? "SENT" : "RECEIVED";
+                    if ((string)w["state"] != want) { Fail(500, "bad swap state"); break; }
+                    w["state"] = s[6] == "request" ? "SENT" : "AVAILABLE"; code = 204;
+                }
+                else if (p.StartsWith("/lol-champ-select/v1/session/actions/"))
                 {
                     var a = Acts().First(x => (int)x["id"] == int.Parse(s[5]));
                     bool lockIn = body?["completed"] is { } done && (bool)done;

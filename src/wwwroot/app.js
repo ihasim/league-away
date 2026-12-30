@@ -26,7 +26,7 @@ const cs = () => S.phase === 'ChampSelect' ? S.cs : null;
 // ---------- bağlantı ----------
 let ws, retry, lastMsg = 0, lostAt = 0;
 // Telefon-bilgisayar gidiş dönüş süresi: yanıtlar sırayla gelir, son üç ölçümün ortancası gösterilir.
-let asked = [], pings = [];
+let asked = [], pings = [], skew = 0; // skew: bilgisayar saatiyle telefon saati arasındaki fark
 function ask() { asked.push(performance.now()); ws.send('.'); }
 function answered() {
   if (!asked.length) return;
@@ -67,7 +67,7 @@ async function connect() {
     if (await loadStatic() === 401) { needPair = true; online = false; if (inApp) native({ cmd: 'reset' }); return render(); }
     needPair = false;
     const mine = ws = new WebSocket(`ws://${location.host}/ws`);
-    mine.onopen = () => { online = true; lastMsg = Date.now(); asked = []; pings = []; render(); ask(); };
+    mine.onopen = () => { if (mine !== ws) return mine.close(); online = true; lastMsg = Date.now(); asked = []; pings = []; render(); ask(); };
     mine.onmessage = e => { if (mine === ws) onMessage(JSON.parse(e.data)); };
     mine.onclose = () => { if (mine === ws) lost(); };
   } catch { lost(); }
@@ -79,7 +79,7 @@ function lost() {
 }
 async function onMessage(m) {
   lastMsg = Date.now();
-  if (m.type === 'pong') return answered();
+  if (m.type === 'pong') { if (m.now) skew = m.now - Date.now(); return answered(); }
   if (m.type === 'static') { await loadStatic(); return render(); }
   const old = S; S = m; receivedAt = performance.now();
   transition(old);
@@ -100,14 +100,16 @@ addEventListener('hashchange', connect);
 function transition(old) {
   const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
-  if (now && !was) { closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellSlot = 0; }
+  if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellSlot = 0; }
   if (!S.lobby) roleSlot = 'first';
   if (!now && was) tab = 'play';
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
   if (now.mode !== pickedMode) {
-    picked = 0; pickedMode = now.mode;
+    picked = 0; pickedMode = now.mode; board = false;
     if (now.mode === 'ban' || now.mode === 'pick') { buzz([200, 100, 200]); tab = 'champs'; $('q').value = ''; }
   }
+  if (was) reveals(was, now);
+  if (incoming(now) && !incoming(was)) buzz([200, 100, 200]);
   if (now.locked && was && !was.locked) { lockFx(now.champion, false); tab = 'runes'; }
 }
 const buzz = p => { try { if (inApp) native({ cmd: 'buzz', strong: p.length > 3 }); else navigator.vibrate?.(p); } catch { /* desteklenmiyor */ } };
@@ -142,6 +144,45 @@ function pickFx(id) {
   el.innerHTML = `<img src="${splash(id)}" alt=""><b>${esc(by.champ[id]?.name)}</b>`;
   document.body.append(el);
   setTimeout(() => el.remove(), 850);
+}
+// Diğerlerinin kilitlediği şampiyonlar sırayla, kısa bir bantla görünür. Dokunmayı engellemez.
+let revealQ = [], revealing = false;
+function reveals(was, now) {
+  for (const [k, side] of [['myTeam', 'us'], ['theirTeam', 'them']])
+    now[k].forEach(p => {
+      const o = was[k].find(x => x.cell === p.cell);
+      if (!p.me && p.done && p.champion && !(o?.done && o.champion)) revealQ.push({ id: p.champion, side, role: POS[p.position.toUpperCase()] ? p.position.toUpperCase() : '' });
+    });
+  if (!revealing) nextReveal();
+}
+function nextReveal() {
+  const r = cs() && revealQ.shift();
+  revealing = !!r;
+  if (!r) { revealQ = []; return; }
+  if (document.getElementById('lockfx')) { revealQ.unshift(r); return void setTimeout(nextReveal, 400); }
+  const el = document.createElement('div');
+  el.className = 'reveal ' + r.side;
+  el.style.top = $('head').getBoundingClientRect().bottom + 'px';
+  el.innerHTML = `<img src="${splash(r.id)}" alt=""><b>${r.role ? roleImg(r.role, true) : ''}${esc(by.champ[r.id]?.name)}</b>`;
+  document.body.append(el);
+  setTimeout(() => { el.remove(); nextReveal(); }, revealQ.length > 2 ? 900 : 1500);
+}
+// ---------- sıra ve rol değiştirme ----------
+const swapsOf = c => (c?.myTeam || []).filter(p => !p.me).flatMap(p => [['order', p.swapOrder], ['role', p.swapRole]].filter(x => x[1]).map(([kind, w]) => ({ p, kind, ...w })));
+const incoming = c => swapsOf(c).find(w => w.state === 'RECEIVED');
+const mate = p => esc(by.champ[p.champion || p.intent]?.name || POS[p.position.toUpperCase()] || 'Takım arkadaşın');
+function renderAsk(c) {
+  const w = incoming(c) || swapsOf(c).find(x => x.state === 'SENT');
+  if (!w) return put($('ask'), '');
+  const got = w.state === 'RECEIVED', what = w.kind === 'order' ? `${w.p.order ? w.p.order + '. ' : ''}sıra` : `${POS[w.p.position.toUpperCase()] || ''} rolü`;
+  const b = (act, text, cls) => `<button class="${cls}" data-swap="${w.id}" data-kind="${w.kind}" data-act="${act}">${text}</button>`;
+  put($('ask'), `<div class="${got ? 'got' : ''}" data-k="${w.kind}${w.id}${w.state}"><span><b>${mate(w.p)}</b>${got ? `${what} karşılığında değişmek istiyor` : `${what} istendi`}</span>${got ? b('decline', 'Hayır', '') + b('accept', 'Değiş', 'yes') : b('cancel', 'Vazgeç', '')}</div>`);
+}
+function swapSheet(cell) {
+  const p = cs()?.myTeam.find(x => x.cell === cell); if (!p) return;
+  const opt = (kind, w, label) => w?.state === 'AVAILABLE' ? [{ label, run: () => act('swap', { kind, id: w.id, act: 'request' }) }] : [];
+  sheet(by.champ[p.champion || p.intent]?.name || POS[p.position.toUpperCase()] || 'Takım arkadaşın', '', [
+    ...opt('order', p.swapOrder, `Sıra iste${p.order ? ` (${p.order}. seçiyor)` : ''}`), ...opt('role', p.swapRole, `Rol iste (${POS[p.position.toUpperCase()] || 'rol'})`)]);
 }
 function lockFx(id, ban) {
   document.getElementById('pickfx')?.remove();
@@ -201,8 +242,11 @@ function render() {
   const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
   put($('tabs'), usable ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
   for (const k of ['play', 'champs', 'runes', 'skins', 'spells']) $(k).hidden = k !== shown;
-  backdrop(usable && shown === 'play' && S.connected && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
+  const inPlay = usable && shown === 'play' && S.connected, game = inPlay && ['GameStart', 'InProgress'].includes(S.phase);
+  $('bg').className = game ? 'game' : '';
+  backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
+  renderAsk(usable ? c : null);
   if (shown === 'play') { playBar = ''; renderPlay(usable); put($('bar'), playBar); }
   else if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
   if (shown === 'champs') renderChamps(c);
@@ -216,6 +260,12 @@ function render() {
     setTimeout(() => el.classList.remove('enter'), 1000);
     lastTab = shown;
   }
+}
+
+function inGame() {
+  const g = S.game || {}, name = by.champ[g.champion]?.name, queue = D?.queues.find(q => q.id === g.queueId)?.description;
+  return `<div class="ingame" data-k="game"><div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
+    <h1>${esc(name || 'Oyundasın')}</h1><p>${g.loading ? 'Oyun yükleniyor' : name ? 'Oyundasın' : ''}${queue ? (g.loading || name ? ' · ' : '') + esc(queue) : ''}</p></div>`;
 }
 
 /** Bütün ekranın arkasındaki görsel; boşsa sade zemin. */
@@ -235,6 +285,9 @@ function headline(c) {
   if (c.mode === 'ban') return ['Yasaklama sırası sende', 'ban'];
   if (c.mode === 'pick') return ['Seçim sırası sende', 'pick'];
   if (c.locked) return [`${by.champ[c.champion]?.name || 'Şampiyon'} hazır`, ''];
+  const n = c.myTeam.find(p => p.me)?.order;
+  if (c.next) return ['Sıradaki sensin', ''];
+  if (n) return [n + '. sırada seçiyorsun', ''];
   if (c.phase === 'PLANNING') return ['Ne oynayacağını göster', ''];
   return ['Sıranı bekliyorsun', ''];
 }
@@ -248,10 +301,11 @@ function renderHead(c, usable) {
   const [text, cls] = headline(c);
   h.className = 'live ' + cls;
   const art = choice(c) || c.champion;
-  const team = t => `<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div>`;
+  const banRow = b => `<div class="bans">${[...Array(Math.max(b.length, c.phase === 'PLANNING' || c.bench ? 0 : 5))].map((_, i) => `<div class="ban">${b[i] ? champImg(b[i]) : ''}</div>`).join('')}</div>`;
+  const team = (t, b, k) => `<div class="side ${k}">${banRow(b)}<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div></div>`;
   put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
     <div class="status"><b>${esc(text)}</b><span id="ping"></span><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
-    <div class="teams">${team(c.myTeam)}${team(c.theirTeam)}</div>`);
+    <button class="teams" data-board aria-label="İki takımı göster">${team(c.myTeam, c.myBans, 'us')}${team(c.theirTeam, c.theirBans, 'them')}</button>`);
   tick(); showPing();
 }
 function tick() {
@@ -262,6 +316,13 @@ function tick() {
     const f = c.msLeft < 0 || !c.msTotal ? 1 : Math.min(1, Math.max(0, (c.msLeft - (performance.now() - receivedAt)) / c.msTotal));
     $('timebar').style.transform = `scaleX(${f})`;
     $('head').classList.toggle('hurry', s !== '' && s <= 10 && (c.mode === 'ban' || c.mode === 'pick'));
+  }
+  const g = $('gtime');
+  if (g) {
+    const t = S.game?.startedAt ? Math.max(0, (Date.now() + skew - S.game.startedAt) / 1000) : -1;
+    g.textContent = t < 0 ? '' : t < 3600 ? mmss(t) : `${Math.floor(t / 3600)}:${mmss(t % 3600).padStart(5, '0')}`;
+    $('hand').style.strokeDashoffset = t < 0 ? 452 : 603 * (1 - t % 60 / 60);
+    $('hand').parentNode.classList.toggle('spin', t < 0);
   }
   const r = $('rtime');
   if (r && S.ready) {
@@ -290,7 +351,7 @@ function renderPlay(usable) {
       <button class="big" data-do="accept">Kabul et</button><button class="big alt" data-do="decline">Reddet</button></div>`), tick();
   }
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
-  if (p === 'GameStart' || p === 'InProgress') return put(el, empty('Oyun başladı', 'Masaya koş!'));
+  if (p === 'GameStart' || p === 'InProgress') return put(el, inGame()), tick();
   if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
   if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, empty('Oyun bitti', '') + queues());
   const L = S.lobby;
@@ -347,6 +408,16 @@ function queues() {
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const go = fn => document.startViewTransition && !calm.matches && !document.hidden ? void document.startViewTransition(fn) : fn();
 // ---------- şampiyon ----------
+let board = false; // iki takımın tablosu açık mı
+function teamBoard(c) {
+  const col = (title, t, b, k) => `<div class="col ${k}"><h2>${title}</h2>${b.length ? `<div class="bans">${b.map(id => `<div class="ban">${champImg(id)}</div>`).join('')}</div>` : ''}${t.map(p => {
+    const id = p.champion || p.intent, role = p.position.toUpperCase();
+    const free = !p.me && [p.swapOrder, p.swapRole].some(w => w?.state === 'AVAILABLE'), tag = free ? 'button' : 'div';
+    return `<${tag} ${free ? `data-mate="${p.cell}"` : ''} class="pl ${p.me ? 'me' : ''} ${p.turn ? 'turn' : ''} ${!p.champion ? 'hint' : ''}"><div class="face">${id ? champImg(id) : ''}${p.order ? `<em>${p.order}</em>` : ''}</div><div class="info">${id ? `<b>${esc(by.champ[id]?.name)}</b>` : ''}<span>${POS[role] ? roleImg(role) : ''}${free ? '<svg class="sw" viewBox="0 0 24 24" aria-label="Değişim iste"><path d="M4 9h14l-4-4M20 15H6l4 4"/></svg>' : ''}</span></div></${tag}>`;
+  }).join('')}</div>`;
+  const hide = c.bench && !c.theirTeam.some(p => p.champion); // ARAM'da rakip gizli
+  return `<div class="board ${hide ? 'solo' : ''}" data-k="board">${col('Takımın', c.myTeam, c.myBans, 'us')}${hide ? '' : col('Rakip', c.theirTeam, c.theirBans, 'them')}</div>`;
+}
 function choice(c) { return picked || c.selected; }
 function renderChamps(c) {
   if (!c) return;
@@ -357,11 +428,11 @@ function renderChamps(c) {
   put($('bench'), benchOn ? `<div class="gap"></div><div class="grid">${c.bench.map(id =>
     `<button class="champ" data-k="b${id}" data-bench="${id}"><span class="pic">${champImg(id)}</span><span class="n">${esc(by.champ[id]?.name)}</span></button>`).join('') || ''}</div>
     ${c.rerolls > 0 ? `<button class="big alt" style="margin:14px 0" data-do="reroll">Zar at (${c.rerolls})</button>` : ''}` : '');
-  const done = c.mode === 'done';
-  document.querySelector('.searchbar').hidden = done;
-  if (done) {
-    put($('bar'), '');
-    put($('grid'), benchOn ? '' : `<div style="grid-column:1/-1">${empty(c.champion ? esc(by.champ[c.champion]?.name) + ' kilitlendi' : 'Bekleniyor', '')}</div>`);
+  const done = c.mode === 'done'; if (done) board = false;
+  document.querySelector('.searchbar').hidden = done || board;
+  if (done || board) {
+    put($('bar'), done ? '' : '<button class="big alt" data-board>Şampiyonlara dön</button>');
+    put($('grid'), teamBoard(c));
     return;
   }
   const pool = new Set((ban ? c.bannable : c.pickable) || []);
@@ -564,6 +635,9 @@ document.body.addEventListener('click', async e => {
     if (r?.error !== undefined) { picked = 0; render(); }
     return;
   }
+  if (d.mate) return swapSheet(+d.mate);
+  if (d.swap) return act('swap', { kind: d.kind, id: +d.swap, act: d.act });
+  if (d.board !== undefined && c) { if (tab !== 'champs') { tab = 'champs'; board = c.mode !== 'done'; } else board = !board; document.querySelector('main').scrollTop = 0; return render(); }
   if (d.lock !== undefined && c) return lockIn(c);
   if (d.native) return native({ cmd: d.native });
   if (d.bench) return act('bench', { id: +d.bench });
