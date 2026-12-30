@@ -133,12 +133,12 @@ app.Run(async c =>
                 phase = "Lobby";
                 if (body["customGameLobby"] is { } custom)
                 {
-                    if ((int?)body["queueId"] != 3140 || (string)custom["configuration"]["gameMode"] != "PRACTICETOOL" || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
-                    lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true }, ["gameConfig"] = new JsonObject { ["queueId"] = 3140, ["isCustom"] = true, ["gameMode"] = "PRACTICETOOL", ["showPositionSelector"] = false, ["maxLobbySize"] = 10 } };
+                    bool tr = (int?)body["queueId"] == 3140; if (!tr && (int?)body["queueId"] != 3110 || (string)custom["configuration"]["gameMode"] != (tr ? "PRACTICETOOL" : "CLASSIC") || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
+                    lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["invitations"] = new JsonArray(), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["allowedInviteOthers"] = true, ["firstPositionPreference"] = "TOP", ["secondPositionPreference"] = "JUNGLE" }, ["gameConfig"] = new JsonObject { ["queueId"] = tr ? 3140 : 3110, ["isCustom"] = true, ["gameMode"] = tr ? "PRACTICETOOL" : "CLASSIC", ["showPositionSelector"] = !tr, ["maxTeamSize"] = 5, ["maxLobbySize"] = 14, ["customTeam100"] = Members(1), ["customTeam200"] = new JsonArray() } };
                     res = lobby; break;
                 }
                 int q = (int)body["queueId"];
-                lobby = new JsonObject { ["canStartActivity"] = q == 450, ["members"] = Members(q == 420 ? 1 : q == 440 ? 3 : 5), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["firstPositionPreference"] = "UNSELECTED", ["secondPositionPreference"] = "UNSELECTED" }, ["gameConfig"] = new JsonObject { ["queueId"] = q, ["showPositionSelector"] = q != 450, ["maxLobbySize"] = q == 420 ? 2 : 5 } };
+                lobby = new JsonObject { ["canStartActivity"] = q == 450, ["members"] = Members(q == 420 ? 1 : q == 440 ? 3 : 5), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["allowedInviteOthers"] = true, ["firstPositionPreference"] = "UNSELECTED", ["secondPositionPreference"] = "UNSELECTED" }, ["gameConfig"] = new JsonObject { ["queueId"] = q, ["showPositionSelector"] = q != 450, ["maxLobbySize"] = q == 420 ? 2 : 5 } };
                 res = lobby; break;
             case "POST /lol-lobby/v1/lobby/custom/start-champ-select":
                 if (lobby?["gameConfig"]?["isCustom"] is null) { Fail(400, "NOT_CUSTOM"); break; }
@@ -148,11 +148,19 @@ app.Run(async c =>
                 res = new JsonObject { ["success"] = true, ["failedPlayers"] = new JsonArray() }; break;
             case "GET /lol-lobby/v2/lobby/custom/available-bots": res = new JsonArray(new[] { 1, 3, 11, 22, 51, 53, 64, 86, 99, 103, 122, 412 }.Select(i => (JsonNode)new JsonObject { ["id"] = i, ["active"] = i != 53, ["name"] = "" + i }).ToArray()); break;
             case "POST /lol-lobby/v1/lobby/custom/bots":
-                if ((string)body["teamId"] != "200" || !((string)body["botDifficulty"]).StartsWith("RS")) { Fail(400, "BAD_BOT"); break; }
-                var gc = lobby["gameConfig"].AsObject(); var t200 = gc["customTeam200"] as JsonArray; if (t200 is null) gc["customTeam200"] = t200 = new JsonArray();
+                if ((string)body["teamId"] is not ("100" or "200") || !((string)body["botDifficulty"]).StartsWith("RS")) { Fail(400, "BAD_BOT"); break; }
+                var gc = lobby["gameConfig"].AsObject(); var t200 = gc["customTeam" + (string)body["teamId"]].AsArray();
                 if (t200.Count >= 5) { Fail(400, "TEAM_FULL"); break; }
                 t200.Add(new JsonObject { ["isBot"] = true, ["botUuid"] = Guid.NewGuid().ToString(), ["botChampionId"] = (int)body["championId"], ["botDifficulty"] = (string)body["botDifficulty"], ["botPosition"] = (string)body["position"], ["summonerInternalName"] = "" });
                 code = 204; break;
+            case "POST /lol-lobby/v2/lobby/team/TEAM1": case "POST /lol-lobby/v2/lobby/team/TEAM2":
+                string to = p[^1] == '1' ? "100" : "200"; var from = lobby["gameConfig"]["customTeam" + (to == "100" ? "200" : "100")].AsArray(); var mine = from.FirstOrDefault(x => (string)x["puuid"] == "p0");
+                if (mine is not null) { from.Remove(mine); lobby["gameConfig"]["customTeam" + to].AsArray().Add(mine); } code = 204; break;
+            case "GET /lol-chat/v1/friends":
+                JsonNode Fr(int id, string n, int ic, string av, string gs, string pr = "league_of_legends") => new JsonObject { ["summonerId"] = id, ["puuid"] = "f" + id, ["gameName"] = n, ["icon"] = ic, ["availability"] = av, ["product"] = pr, ["lol"] = new JsonObject { ["gameStatus"] = gs } };
+                res = new JsonArray(Fr(71, "Poyraz", 588, "dnd", "inGame"), Fr(72, "Defne", 3150, "chat", "outOfGame"), Fr(73, "ÇokUzunİsimliArkadaşım", 907, "away", "outOfGame"), Fr(74, "Telefondaki", 29, "mobile", ""), Fr(75, "Kapalı", 29, "offline", "", ""), Fr(76, "Bora", 4568, "chat", "hosting_NORMAL")); break;
+            case "POST /lol-lobby/v2/lobby/invitations":
+                lobby["invitations"] ??= new JsonArray(); foreach (var iv in body.AsArray()) lobby["invitations"].AsArray().Add(new JsonObject { ["toPuuid"] = "f" + (int)iv["toSummonerId"], ["state"] = "Pending" }); res = lobby["invitations"]; break;
             case "DELETE /lol-lobby/v2/lobby": lobby = null; phase = "None"; break;
             case "PUT /lol-lobby/v2/lobby/members/localMember/position-preferences":
                 lobby["localMember"]["firstPositionPreference"] = (string)body["firstPreference"]; lobby["localMember"]["secondPositionPreference"] = (string)body["secondPreference"]; lobby["canStartActivity"] = true;
@@ -201,8 +209,8 @@ app.Run(async c =>
                 }
                 else if (m == "DELETE" && p.StartsWith("/lol-lobby/v1/lobby/custom/bots/") && s.Length == 9)
                 {
-                    var bots = lobby["gameConfig"]["customTeam200"].AsArray(); var hit = bots.FirstOrDefault(x => (string)x["botUuid"] == s[7]);
-                    if (hit is null || s[8] != "200") Fail(404, "NO_BOT"); else { bots.Remove(hit); code = 204; }
+                    var bots = lobby["gameConfig"]["customTeam" + s[8]].AsArray(); var hit = bots.FirstOrDefault(x => (string)x["botUuid"] == s[7]);
+                    if (hit is null) Fail(404, "NO_BOT"); else { bots.Remove(hit); code = 204; }
                 }
                 else if (p.StartsWith("/lol-champ-select/v1/session/actions/"))
                 {

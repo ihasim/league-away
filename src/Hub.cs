@@ -141,16 +141,63 @@ public sealed class Hub(Store store)
     JsonArray? _botIds;
     static readonly string[] BotLevels = ["RSINTRO", "RSBEGINNER", "RSINTERMEDIATE"], Lanes = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
 
-    static JsonArray Bots(JsonNode? lobby) => new((lobby?["gameConfig"]?["customTeam200"] as JsonArray ?? []).Where(b => B(b, "isBot")).Select(b => (JsonNode)new JsonObject
-    {
-        ["id"] = S(b, "botUuid"), ["champion"] = I(b, "botChampionId"), ["pos"] = S(b, "botPosition"), ["level"] = Array.IndexOf(BotLevels, S(b, "botDifficulty"))
-    }).ToArray());
+    static readonly string[] Sides = ["100", "200"]; // mavi, kırmızı
 
-    static async Task AddBot(Lcu lcu, int champion, string pos, int level)
+    static JsonArray Bots(JsonNode? lobby) => new(Sides.SelectMany(side => (lobby?["gameConfig"]?["customTeam" + side] as JsonArray ?? []).Where(b => B(b, "isBot")).Select(b => (JsonNode)new JsonObject
     {
-        if (champion <= 0 || !Lanes.Contains(pos) || level < 0 || level >= BotLevels.Length) throw new InvalidOperationException();
+        ["id"] = S(b, "botUuid"), ["champion"] = I(b, "botChampionId"), ["pos"] = S(b, "botPosition"), ["level"] = Array.IndexOf(BotLevels, S(b, "botDifficulty")), ["team"] = side
+    })).ToArray());
+
+    static async Task AddBot(Lcu lcu, int champion, string pos, int level, string team)
+    {
+        if (champion <= 0 || !Lanes.Contains(pos) || level < 0 || level >= BotLevels.Length || !Sides.Contains(team)) throw new InvalidOperationException();
         await lcu.Send(HttpMethod.Post, "/lol-lobby/v1/lobby/custom/bots", new JsonObject
-        { ["championId"] = champion, ["botDifficulty"] = BotLevels[level], ["teamId"] = "200", ["position"] = pos, ["botUuid"] = "" });
+        { ["championId"] = champion, ["botDifficulty"] = BotLevels[level], ["teamId"] = team, ["position"] = pos, ["botUuid"] = "" });
+    }
+
+    /// <summary>Özel oyunda bir taraftaki oyuncular (botlar hariç).</summary>
+    async Task<JsonArray> Side(Lcu lcu, JsonNode lobby, string side)
+    {
+        var my = S(lobby["localMember"], "puuid");
+        var list = new JsonArray();
+        foreach (var m in lobby["gameConfig"]?["customTeam" + side] as JsonArray ?? [])
+        {
+            if (m is null || B(m, "isBot")) continue;
+            var p = (JsonObject)(await Person(lcu, m)).DeepClone();
+            p["me"] = my.Length > 0 && S(m, "puuid") == my;
+            p["leader"] = B(m, "isLeader");
+            list.Add(p);
+        }
+        return list;
+    }
+
+    // ---------- arkadaş daveti ----------
+
+    /// <summary>LoL istemcisi açık olan arkadaşlar. Riot Mobile'dakiler oyuna davet edilemez.</summary>
+    static IEnumerable<JsonNode> Online(JsonNode? friends) => (friends as JsonArray ?? []).OfType<JsonNode>()
+        .Where(f => S(f, "product") == "league_of_legends" && S(f, "availability") is "chat" or "away" or "dnd");
+
+    static JsonArray Friends(JsonNode? friends, JsonNode lobby)
+    {
+        var inside = (lobby["members"] as JsonArray ?? []).Select(m => S(m, "puuid")).ToHashSet();
+        var asked = new Dictionary<string, string>();
+        foreach (var i in lobby["invitations"] as JsonArray ?? []) asked[S(i, "toPuuid")] = S(i, "state");
+        return new JsonArray(Online(friends).Where(f => !inside.Contains(S(f, "puuid"))).Select(f =>
+        {
+            var game = S(f["lol"], "gameStatus");
+            int busy = game is "inGame" or "championSelect" or "spectating" ? 2 : S(f, "availability") == "chat" ? 0 : 1;
+            return (busy, name: S(f, "gameName"), row: new JsonObject
+            {
+                ["id"] = S(f, "puuid"), ["name"] = S(f, "gameName"), ["icon"] = I(f, "icon"), ["away"] = S(f, "availability") == "away", ["game"] = game,
+                ["busy"] = busy == 2, ["asked"] = asked.GetValueOrDefault(S(f, "puuid"), "")
+            });
+        }).OrderBy(x => x.busy).ThenBy(x => x.name, StringComparer.CurrentCultureIgnoreCase).Select(x => (JsonNode)x.row).ToArray());
+    }
+
+    static async Task Invite(Lcu lcu, string id)
+    {
+        var f = Online(await lcu.Get("/lol-chat/v1/friends")).FirstOrDefault(x => id.Length > 0 && S(x, "puuid") == id) ?? throw new LcuException(409, "Arkadaşın çevrimdışı olmuş.");
+        await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby/invitations", new JsonArray(new JsonObject { ["toSummonerId"] = f["summonerId"]?.DeepClone() }));
     }
 
     static async Task RemoveBot(Lcu lcu, string id)
@@ -159,9 +206,9 @@ public sealed class Hub(Store store)
         // LoL lobideki bot adını boş veriyor ama adreste boş ad kabul etmiyor; hangi adın geçtiği sonuçtan anlaşılır.
         async Task<JsonObject?> Find() => Bots(await lcu.Get("/lol-lobby/v2/lobby")).OfType<JsonObject>().FirstOrDefault(b => S(b, "id") == id);
         if (await Find() is not { } bot) return;
-        foreach (var name in new[] { "bot", id, $"bot_{I(bot, "champion")}_200" })
+        foreach (var name in new[] { "bot", id, $"bot_{I(bot, "champion")}_{S(bot, "team")}" })
         {
-            try { await lcu.Send(HttpMethod.Delete, $"/lol-lobby/v1/lobby/custom/bots/{name}/{id}/200"); } catch (LcuException) { continue; }
+            try { await lcu.Send(HttpMethod.Delete, $"/lol-lobby/v1/lobby/custom/bots/{name}/{id}/{S(bot, "team")}"); } catch (LcuException) { continue; }
             for (int i = 0; i < 4; i++) { if (await Find() is null) return; await Task.Delay(150); }
         }
         throw new LcuException(409, "LoL botu çıkarmadı.");
@@ -243,8 +290,11 @@ public sealed class Hub(Store store)
                     ["second"] = S(me, "secondPositionPreference"),
                     ["party"] = await Party(lcu, lobby)
                 };
-                if (S(cfg, "gameMode") == "PRACTICETOOL")
+                if (B(me, "allowedInviteOthers")) st["friends"] = Friends(await lcu.TryGet("/lol-chat/v1/friends"), lobby);
+                if (B(cfg, "isCustom"))
                 {
+                    st["lobby"]!["teams"] = new JsonObject { ["100"] = await Side(lcu, lobby, "100"), ["200"] = await Side(lcu, lobby, "200") };
+                    st["lobby"]!["teamSize"] = I(cfg, "maxTeamSize") is > 0 and <= 5 and var size ? size : 5;
                     _botIds ??= await lcu.TryGet("/lol-lobby/v2/lobby/custom/available-bots") is JsonArray { Count: > 0 } all
                         ? new JsonArray(all.Where(b => B(b, "active")).Select(b => (JsonNode)I(b, "id")).ToArray()) : null;
                     st["lobby"]!["botIds"] = _botIds?.DeepClone();
@@ -552,26 +602,32 @@ public sealed class Hub(Store store)
             switch (name)
             {
                 case "lobby": await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject { ["queueId"] = I(a, "queueId") }); return null;
+                case "invite": await Invite(lcu, S(a, "id")); return null;
+                case "side":
+                    await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby/team/" + (S(a, "team") == "200" ? "TEAM2" : "TEAM1"));
+                    return null;
                 case "practice":
+                case "custom":
+                    bool train = name == "practice"; int kind = train ? 3140 : 3110; // 3110: yasaklı ve sıralı seçim
                     await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject
                     {
-                        ["queueId"] = 3140, // LoL'ün antrenman sırası; bu olmadan INVALID_LOBBY dönüyor
+                        ["queueId"] = kind, // bu olmadan INVALID_LOBBY dönüyor
                         ["isCustom"] = true,
                         ["customGameLobby"] = new JsonObject
                         {
-                            ["lobbyName"] = "Antrenman " + Random.Shared.Next(100000, 999999), // adlar sunucuda benzersiz olmalı
-                            ["lobbyPassword"] = "",
+                            ["lobbyName"] = (train ? "Antrenman " : "Özel oyun ") + Random.Shared.Next(100000, 999999), // adlar sunucuda benzersiz olmalı
+                            ["lobbyPassword"] = train ? "" : Random.Shared.Next(100000, 999999).ToString(), // yabancı girmesin; davet edilen parola girmez
                             ["configuration"] = new JsonObject
                             {
-                                ["gameMode"] = "PRACTICETOOL", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
-                                ["mutators"] = new JsonObject { ["id"] = 3140 }, ["spectatorPolicy"] = "NotAllowed", ["teamSize"] = 5
+                                ["gameMode"] = train ? "PRACTICETOOL" : "CLASSIC", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
+                                ["mutators"] = new JsonObject { ["id"] = kind }, ["spectatorPolicy"] = "NotAllowed", ["teamSize"] = 5
                             }
                         }
                     });
                     return null;
                 case "bot": // aynı yerdeki bot varsa yenisiyle değişir
                     if (S(a, "id") is { Length: > 0 } was) await RemoveBot(lcu, was);
-                    await AddBot(lcu, I(a, "champion"), S(a, "pos"), I(a, "level"));
+                    await AddBot(lcu, I(a, "champion"), S(a, "pos"), I(a, "level"), S(a, "team"));
                     return null;
                 case "unbot": await RemoveBot(lcu, S(a, "id")); return null;
                 case "start": 

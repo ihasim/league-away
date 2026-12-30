@@ -137,11 +137,14 @@ async function lockIn(c) {
   if (ban && r.error === undefined) lockFx(id, true);
 }
 // Kısa seçim animasyonu: şampiyon bandı açılır, yukarıdaki başlığa doğru süzülür. Dokunmayı engellemez.
+/** Listede zaten yüklü olan küçük görsel hemen görünür; büyük görsel yetişince üstüne açılır. */
+const fxArt = id => `<img class="soft" src="${img(by.champ[id]?.squarePortraitPath)}" alt=""><img class="art" src="${splash(id)}" alt="">`;
+const fxFace = id => `<img class="fxface" src="${img(by.champ[id]?.squarePortraitPath)}" alt="">`;
 function pickFx(id) {
   document.getElementById('pickfx')?.remove();
   const el = document.createElement('div');
   el.id = 'pickfx';
-  el.innerHTML = `<img src="${splash(id)}" alt=""><b>${esc(by.champ[id]?.name)}</b>`;
+  el.innerHTML = `${fxArt(id)}<b>${fxFace(id)}${esc(by.champ[id]?.name)}</b>`;
   document.body.append(el);
   setTimeout(() => el.remove(), 850);
 }
@@ -163,7 +166,7 @@ function nextReveal() {
   const el = document.createElement('div');
   el.className = 'reveal ' + r.side;
   el.style.top = $('head').getBoundingClientRect().bottom + 'px';
-  el.innerHTML = `<img src="${splash(r.id)}" alt=""><b>${r.role ? roleImg(r.role, true) : ''}${esc(by.champ[r.id]?.name)}</b>`;
+  el.innerHTML = `${fxArt(r.id)}<b>${fxFace(r.id)}${r.role ? roleImg(r.role, true) : ''}${esc(by.champ[r.id]?.name)}</b>`;
   document.body.append(el);
   setTimeout(() => { el.remove(); nextReveal(); }, revealQ.length > 2 ? 900 : 1500);
 }
@@ -192,7 +195,7 @@ function lockFx(id, ban) {
   document.getElementById('lockfx')?.remove();
   const el = document.createElement('div');
   el.id = 'lockfx'; if (ban) el.className = 'ban';
-  el.innerHTML = `<img src="${splash(id)}" alt=""><div><b>${esc(by.champ[id]?.name)}</b><span>${ban ? 'Yasaklandı' : 'Kilitlendi'}</span></div>`;
+  el.innerHTML = `${fxArt(id)}<div>${fxFace(id)}<b>${esc(by.champ[id]?.name)}</b><span>${ban ? 'Yasaklandı' : 'Kilitlendi'}</span></div>`;
   document.body.append(el);
   setTimeout(() => el.remove(), 1250);
 }
@@ -227,8 +230,10 @@ function morph(from, to) {
   a.slice(b.length).forEach(x => x.remove());
 }
 document.addEventListener('error', e => { if (e.target.nodeName === 'IMG') e.target.setAttribute('data-bad', ''); }, true);
+document.addEventListener('load', e => { if (e.target.classList?.contains('art')) e.target.classList.add('in'); }, true);
 
 const ICON = {
+  add: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 20c.7-4 3.200-6 7-6 1.500 0 2.800.3 3.900.9M18.500 14v7M15 17.500h7"/></svg>',
   play: '<path d="M7 4.5v15l12-7.5z"/>', champs: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>',
   runes: '<path d="M12 3l7 9-7 9-7-9z"/><path d="M12 8.500l2.700 3.500-2.700 3.500L9.300 12z"/>', skins: '<path d="M8 4l4 2.500L16 4l5 4-2.500 3.500L17 10.500V20H7v-9.500l-1.500 1L3 8z"/>'
 };
@@ -251,6 +256,7 @@ function render() {
   backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
   renderAsk(usable ? c : null);
+  if ($('flist')) { if (usable && S.friends) put($('flist'), friendList()); else closeSheet(); }
   if (shown === 'play') { playBar = ''; renderPlay(usable); put($('bar'), playBar); }
   else if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
   if (shown === 'champs') renderChamps(c);
@@ -266,9 +272,10 @@ function render() {
 }
 
 function inGame() {
-  const g = S.game || {};
+  const g = S.game || {}, q = D?.queues.find(x => x.id === g.queueId);
+  const mode = g.queueId === 3140 ? 'Antrenman modu' : g.queueId >= 3100 && g.queueId < 3200 ? 'Özel oyun' : q?.description || q?.name || '';
   return `<div class="ingame" data-k="game"><div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
-    ${g.startedAt ? '' : `<p>${g.loading ? 'Oyun yükleniyor' : 'Oyundasın'}</p>`}</div>`;
+    <h1>${g.loading ? 'Oyun yükleniyor' : 'Oyunda'}</h1>${mode ? `<p>${esc(mode)}</p>` : ''}</div>`;
 }
 
 /** Bütün ekranın arkasındaki görsel; boşsa sade zemin. */
@@ -373,13 +380,13 @@ function renderPlay(usable) {
   const other = roleSlot === 'first' ? '' : L.first, cur = roleSlot === 'first' ? L.first : L.second;
   const slot = (n, v) => `<button class="rslot ${n} ${roleSlot === n ? 'on' : ''}" data-rs="${n}" aria-label="${n === 'first' ? 'Birinci' : 'İkinci'} rol: ${POS[v] || 'seçilmedi'}">${POS[v] ? roleImg(v, roleSlot === n) : '<i>+</i>'}</button>`;
   put(el, `<div class="lobby"><h1><img src="${img(GM + mapOf(queue).icon)}" alt="">${esc(name)}</h1>
-    <div class="self">${medal(me)}${nick(me)}</div>
+    ${!L.teams ? `<div class="self">${medal(me)}${nick(me)}</div>` : S.friends ? `<button class="go invite" data-k="inv" data-invites>${ICON.add}Arkadaş davet et</button>` : ''}
     ${L.positions ? `<div class="rslots">${slot('first', L.first)}${roles && L.first !== 'FILL' ? slot('second', L.second) : ''}</div>
     <div class="rolebar">${Object.keys(POS).map(k => `<button class="${cur === k ? 'on' : ''}" data-role="${roleSlot}" data-v="${k}" aria-label="${POS[k]}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${roleImg(k, cur === k)}</button>`).join('')}</div>` : ''}
-    ${L.practice && L.leader ? botRow(L) : ''}
+    ${L.teams ? squads(L) : ''}
     ${L.maxMembers > 1 && !L.custom ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
       ? `<div class="mate" data-k="m">${medal(rest[i])}${nick(rest[i])}${L.positions ? `<span>${[rest[i].first, rest[i].second].filter(v => POS[v]).map(v => roleImg(v)).join('')}</span>` : ''}</div>`
-      : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
+      : S.friends ? `<button class="mate" data-k="i" data-invites aria-label="Arkadaş davet et"><div class="medal none"><i>+</i></div>${i === rest.length ? '<b>Davet et</b>' : ''}</button>` : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
     ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}</div>`);
   if (L.custom) playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="start" ${L.leader ? '' : 'disabled'}>${L.leader ? 'Başlat' : 'Lider başlatacak'}</button>`;
   else playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
@@ -388,24 +395,40 @@ function renderPlay(usable) {
 const LEVELS = ['Çok kolay', 'Kolay', 'Orta'], LANES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 let botLevel = 1, botEdit = null;
 const pips = n => `<span class="pips" role="img" aria-label="${LEVELS[n] || ''}">${LEVELS.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
-const botRow = L => {
-  const bots = (L.bots || []).slice().sort((a, b) => LANES.indexOf(a.pos) - LANES.indexOf(b.pos));
-  return `<div class="bots" data-k="bots"><h2>Rakip botlar</h2><div>${Array.from({ length: 5 }, (_, i) => bots[i]).map((b, i) =>
-    `<button class="bot ${b ? 'full' : ''}" data-k="${b ? b.id : 'e' + i}" data-bot="${b ? b.id : 'new'}" aria-label="${b ? `${esc(by.champ[b.champion]?.name)}, ${POS[b.pos] || ''}` : 'Bot ekle'}"><span class="face">${b ? champImg(b.champion) : '<i>+</i>'}</span>${b ? `<span class="lane">${POS[b.pos] ? roleImg(b.pos, true) : ''}</span>${pips(b.level)}` : ''}</button>`).join('')}</div></div>`;
-};
+/** Özel oyunda iki taraf: oyuncular, botlar ve boş yerler. */
+const squads = L => [['100', 'Mavi taraf', 'blue'], ['200', 'Kırmızı taraf', 'red']].map(([team, title, k]) => {
+  const people = L.teams[team], n = L.teamSize;
+  const bots = (L.bots || []).filter(b => b.team === team).sort((a, b) => LANES.indexOf(a.pos) - LANES.indexOf(b.pos));
+  const full = people.length + bots.length >= n;
+  const cells = [...people.map((p, i) => `<div class="bot mate ${p.me ? 'mine' : ''}" data-k="p${i}">${medal(p)}${nick(p)}</div>`),
+    ...bots.map(b => `<button class="bot full" data-k="${b.id}" data-bot="${b.id}" ${L.leader ? '' : 'disabled'} aria-label="${esc(by.champ[b.champion]?.name)}, ${POS[b.pos] || ''}"><span class="face">${champImg(b.champion)}</span><span class="lane">${POS[b.pos] ? roleImg(b.pos, true) : ''}</span>${pips(b.level)}</button>`)];
+  while (cells.length < n) cells.push(`<button class="bot" data-k="e${cells.length}" data-bot="new" data-team="${team}" ${L.leader ? '' : 'disabled'} aria-label="Bot ekle"><span class="face"><i>${L.leader ? '+' : ''}</i></span></button>`);
+  return `<div class="bots ${k}" data-k="t${team}"><h2>${title}${people.some(p => p.me) || full ? '' : `<button class="go" data-side="${team}">${arrows}Buraya geç</button>`}</h2><div>${cells.join('')}</div></div>`;
+}).join('');
+// ---------- arkadaş daveti ----------
+const friendState = f => f.game === 'inGame' ? 'Oyunda' : f.game === 'championSelect' ? 'Şampiyon seçiyor' : f.game === 'spectating' ? 'Oyun izliyor' : f.game === 'inQueue' ? 'Maç arıyor' : f.asked === 'Declined' ? 'Reddetti' : f.away ? 'Uzakta' : f.game?.startsWith('hosting_') ? 'Lobide' : 'Müsait';
+const friendList = () => (S.friends || []).map(f => {
+  const sent = ['Pending', 'Requested', 'Accepted', 'Joined'].includes(f.asked);
+  return `<div class="friend ${f.busy ? 'busy' : f.away ? 'away' : ''}" data-k="${esc(f.id)}"><img src="${img(`/lol-game-data/assets/v1/profile-icons/${f.icon}.jpg`)}" alt=""><div><b>${esc(f.name)}</b><span>${friendState(f)}</span></div>
+    <button data-invite="${esc(f.id)}" ${sent || f.busy ? 'disabled' : ''}>${sent ? 'Davet edildi' : 'Davet et'}</button></div>`;
+}).join('') || '<p class="muted" data-k="none">Şu an çevrimiçi arkadaşın yok.</p>';
+function inviteSheet() {
+  sheet('Arkadaşını davet et', '', [], '<div id="flist"></div>', 'Kapat');
+  put($('flist'), friendList());
+}
 const botSeg = () => `<div class="seg lanes" data-k="lanes">${LANES.map(p => `<button class="${p === botEdit.pos ? 'on' : ''}" data-lane="${p}" aria-label="${POS[p]}">${roleImg(p, p === botEdit.pos)}</button>`).join('')}</div>
   <div class="seg" data-k="levels">${LEVELS.map((t, i) => `<button class="${i === botLevel ? 'on' : ''}" data-level="${i}">${t}</button>`).join('')}</div>`;
 const botGrid = v => D.champions.filter(x => (!S.lobby?.botIds || S.lobby.botIds.includes(x.id)) && x.id < 3000 && x.key.includes(norm(v))).map(x =>
   `<button class="champ ${botEdit?.champion === x.id ? 'on' : ''}" data-k="b${x.id}" data-botchamp="${x.id}"><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('');
-function botSheet(id) {
-  const all = S.lobby?.bots || [], b = all.find(x => x.id === id);
-  botEdit = b ? { ...b } : { id: '', champion: 0, pos: LANES.find(p => !all.some(x => x.pos === p)) || 'MIDDLE' };
+function botSheet(id, team) {
+  const b = (S.lobby?.bots || []).find(x => x.id === id), all = (S.lobby?.bots || []).filter(x => x.team === (b?.team || team));
+  botEdit = b ? { ...b } : { id: '', team, champion: 0, pos: LANES.find(p => !all.some(x => x.pos === p)) || 'MIDDLE' };
   if (b?.level >= 0) botLevel = b.level;
-  sheet(b ? by.champ[b.champion]?.name || 'Bot' : 'Rakip bot', '', b ? [{ label: 'Botu çıkar', red: true, run: () => act('unbot', { id: b.id }) }] : [],
+  sheet(b ? by.champ[b.champion]?.name || 'Bot' : 'Bot ekle', '', b ? [{ label: 'Botu çıkar', red: true, run: () => act('unbot', { id: b.id }) }] : [],
     `<div id="bseg"></div>${b ? '<button class="big" data-botsave>Kaydet</button>' : ''}<input id="bq" type="search" placeholder="Şampiyon ara" aria-label="Şampiyon ara"><div class="grid pickgrid" id="bgrid">${botGrid('')}</div>`);
   put($('bseg'), botSeg());
 }
-const putBot = champion => act('bot', { id: botEdit.id, pos: botEdit.pos, champion, level: botLevel });
+const putBot = champion => act('bot', { id: botEdit.id, team: botEdit.team, pos: botEdit.pos, champion, level: botLevel });
 let roleSlot = 'first', playBar = '';
 const roleImg = (v, on) => `<img src="/lol/${on ? 'posh' : 'pos'}-${v.toLowerCase()}.png" alt="${POS[v]}">`;
 const nick = p => `<b>${p.leader ? '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Lider"><path d="M3 7l5 4 4-7 4 7 5-4-2 12H5z"/></svg>' : ''}${esc(p.name)}</b>`;
@@ -429,7 +452,8 @@ function queues() {
   const m = MAPS.find(x => x.id === mapSel);
   if (!m) return `<div class="maps">${MAPS.filter(x => all.some(q => mapOf(q) === x)).map((x, i) =>
     `<button class="map ${x.id}" data-k="map-${x.id}" data-map="${x.id}" style="--i:${i * 5};view-transition-name:map-${x.id}">${mapArt(x)}<b>${x.name}</b></button>`).join('')}
-    <button class="mode" data-k="practice" data-do="practice" style="--i:12"><b>Antrenman modu</b>${chevron}</button></div>`;
+    <button class="mode" data-k="practice" data-do="practice" style="--i:12"><b>Antrenman modu</b>${chevron}</button>
+    <button class="mode" data-k="custom" data-do="custom" style="--i:15"><b>Özel oyun</b>${chevron}</button></div>`;
   const rank = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
   return mapHero(m, m.name, true) + `<div class="modes" data-k="modes">${all.filter(q => mapOf(q) === m).sort((a, b) => rank(a) - rank(b)).map((q, i) =>
     `<button class="mode" data-k="q${q.id}" data-queue="${q.id}" style="--i:${i}"><b>${esc(q.description || q.name)}</b>${chevron}</button>`).join('')}</div>`;
@@ -617,10 +641,10 @@ function spellCorner(c) {
 }
 
 // ---------- alt pencere ----------
-function sheet(title, text, options, html = '') {
+function sheet(title, text, options, html = '', close = 'Vazgeç') {
   sheetActions = options;
   $('sheet').innerHTML = `<div class="sheet"><h1>${esc(title)}</h1>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
-    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' + (o.wide ? ' wide' : '') : o.red ? 'big red' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
+    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' + (o.wide ? ' wide' : '') : o.red ? 'big red' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>${close}</button></div>`;
   $('sheet').hidden = false;
 }
 const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };
@@ -628,6 +652,7 @@ $('sheet').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (e.target === $('sheet') || b?.dataset.close !== undefined) return closeSheet();
   if (b?.dataset.opt) { const run = sheetActions[+b.dataset.opt].run; const v = $('name')?.value; closeSheet(); run(v); }
+  if (b?.dataset.invite) return void act('invite', { id: b.dataset.invite });
   if (b?.dataset.level) { botLevel = +b.dataset.level; put($('bseg'), botSeg()); }
   if (b?.dataset.lane) { botEdit.pos = b.dataset.lane; put($('bseg'), botSeg()); }
   if (b?.dataset.botchamp) { closeSheet(); putBot(+b.dataset.botchamp); }
@@ -659,7 +684,9 @@ document.body.addEventListener('click', async e => {
   if (d.do) return act(d.do);
   if (d.map !== undefined) { mapSel = d.map; return go(render); }
   if (d.queue) return act('lobby', { queueId: +d.queue });
-  if (d.bot) return botSheet(d.bot);
+  if (d.bot) return botSheet(d.bot, d.team);
+  if (d.side) return act('side', { team: d.side });
+  if (d.invites !== undefined) return inviteSheet();
   if (d.rs) { roleSlot = d.rs; return render(); }
   if (d.role) {
     const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v }, none = x => !x || x === 'UNSELECTED';
