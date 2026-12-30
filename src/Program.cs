@@ -109,7 +109,7 @@ static class Program
         foreach (var (url, file, type) in new[]
         {
             ("/", "index.html", "text/html; charset=utf-8"), ("/app.js", "app.js", "text/javascript; charset=utf-8"),
-            ("/style.css", "style.css", "text/css; charset=utf-8"), ("/icon.png", "icon.png", "image/png"), ("/bg.svg", "bg.svg", "image/svg+xml")
+            ("/style.css", "style.css", "text/css; charset=utf-8"), ("/icon.png", "icon.png", "image/png"), ("/bg.jpg", "bg.jpg", "image/jpeg")
         })
         {
             var bytes = Resource(file);

@@ -201,6 +201,8 @@ public sealed class Hub(Store store)
                 st["lobby"] = new JsonObject
                 {
                     ["queueId"] = I(cfg, "queueId"),
+                    ["custom"] = B(cfg, "isCustom"),
+                    ["practice"] = S(cfg, "gameMode") == "PRACTICETOOL",
                     ["positions"] = B(cfg, "showPositionSelector"),
                     ["slots"] = B(cfg, "showQuickPlaySlotSelection"),
                     ["members"] = (lobby["members"] as JsonArray)?.Count ?? 1,
@@ -378,6 +380,7 @@ public sealed class Hub(Store store)
             ["position"] = S(me, "assignedPosition"),
             ["myTeam"] = Team("myTeam"),
             ["theirTeam"] = Team("theirTeam"),
+            ["hasBans"] = Actions(s).Any(a => S(a, "type") == "ban"),
             ["bans"] = new JsonArray(bans.Select(b => (JsonNode)b).ToArray()),
             ["pickable"] = (await lcu.TryGet("/lol-champ-select/v1/pickable-champion-ids"))?.DeepClone(),
             ["bannable"] = mode == "ban" ? (await lcu.TryGet("/lol-champ-select/v1/bannable-champion-ids"))?.DeepClone() : null,
@@ -481,6 +484,26 @@ public sealed class Hub(Store store)
             switch (name)
             {
                 case "lobby": await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject { ["queueId"] = I(a, "queueId") }); return null;
+                case "practice":
+                    await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject
+                    {
+                        ["isCustom"] = true,
+                        ["customGameLobby"] = new JsonObject
+                        {
+                            ["lobbyName"] = "Antrenman " + Random.Shared.Next(100000, 999999), // adlar sunucuda benzersiz olmalı
+                            ["lobbyPassword"] = "",
+                            ["configuration"] = new JsonObject
+                            {
+                                ["gameMode"] = "PRACTICETOOL", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
+                                ["mutators"] = new JsonObject { ["id"] = 1 }, ["spectatorPolicy"] = "AllAllowed", ["teamSize"] = 5
+                            }
+                        }
+                    });
+                    return null;
+                case "start": 
+                    if (await lcu.Send(HttpMethod.Post, "/lol-lobby/v1/lobby/custom/start-champ-select") is { } r && r["success"] is not null && !B(r, "success"))
+                        throw new LcuException(409, "LoL seçimi başlatmadı.");
+                    return null;
                 case "leave": await lcu.Send(HttpMethod.Delete, "/lol-lobby/v2/lobby"); return null;
                 case "positions":
                     await lcu.Send(HttpMethod.Put, "/lol-lobby/v2/lobby/members/localMember/position-preferences",

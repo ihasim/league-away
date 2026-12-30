@@ -178,11 +178,14 @@ function renderAsk(c) {
   const b = (act, text, cls) => `<button class="${cls}" data-swap="${w.id}" data-kind="${w.kind}" data-act="${act}">${text}</button>`;
   put($('ask'), `<div class="${got ? 'got' : ''}" data-k="${w.kind}${w.id}${w.state}"><span><b>${mate(w.p)}</b>${got ? `${what} karşılığında değişmek istiyor` : `${what} istendi`}</span>${got ? b('decline', 'Hayır', '') + b('accept', 'Değiş', 'yes') : b('cancel', 'Vazgeç', '')}</div>`);
 }
+const arrows = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h15l-4.500-4.500M20 15H5l4.500 4.500"/></svg>';
 function swapSheet(cell) {
   const p = cs()?.myTeam.find(x => x.cell === cell); if (!p) return;
-  const opt = (kind, w, label) => w?.state === 'AVAILABLE' ? [{ label, run: () => act('swap', { kind, id: w.id, act: 'request' }) }] : [];
+  const me = cs().myTeam.find(x => x.me), pos = x => x?.position.toUpperCase();
+  const face = (kind, x) => `<i>${kind === 'order' ? x?.order || '?' : POS[pos(x)] ? roleImg(pos(x), true) : '?'}</i>`;
+  const opt = (kind, w, label) => w?.state === 'AVAILABLE' ? [{ label, html: `<span class="trade">${face(kind, me)}${arrows}${face(kind, p)}</span>`, run: () => act('swap', { kind, id: w.id, act: 'request' }) }] : [];
   sheet(by.champ[p.champion || p.intent]?.name || POS[p.position.toUpperCase()] || 'Takım arkadaşın', '', [
-    ...opt('order', p.swapOrder, `Sıra iste${p.order ? ` (${p.order}. seçiyor)` : ''}`), ...opt('role', p.swapRole, `Rol iste (${POS[p.position.toUpperCase()] || 'rol'})`)]);
+    ...opt('order', p.swapOrder, 'Sıra iste'), ...opt('role', p.swapRole, 'Rol iste')]);
 }
 function lockFx(id, ban) {
   document.getElementById('pickfx')?.remove();
@@ -301,11 +304,13 @@ function renderHead(c, usable) {
   const [text, cls] = headline(c);
   h.className = 'live ' + cls;
   const art = choice(c) || c.champion;
-  const banRow = b => `<div class="bans">${[...Array(Math.max(b.length, c.phase === 'PLANNING' || c.bench ? 0 : 5))].map((_, i) => `<div class="ban">${b[i] ? champImg(b[i]) : ''}</div>`).join('')}</div>`;
+  const banRow = b => `<div class="bans">${[...Array(Math.max(b.length, c.phase === 'PLANNING' || !c.hasBans ? 0 : 5))].map((_, i) => `<div class="ban">${b[i] ? champImg(b[i]) : ''}</div>`).join('')}</div>`;
   const team = (t, b, k) => `<div class="side ${k}">${banRow(b)}<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div></div>`;
+  const alone = c.myTeam.length < 2 && !c.theirTeam.length; // antrenman
+  document.querySelector('.searchbar [data-board]').hidden = alone;
   put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
     <div class="status"><b>${esc(text)}</b><span id="ping"></span><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
-    <button class="teams" data-board aria-label="İki takımı göster">${team(c.myTeam, c.myBans, 'us')}${team(c.theirTeam, c.theirBans, 'them')}</button>`);
+    ${alone ? '' : `<button class="teams" data-board aria-label="İki takımı göster">${team(c.myTeam, c.myBans, 'us')}${team(c.theirTeam, c.theirBans, 'them')}</button>`}`);
   tick(); showPing();
 }
 function tick() {
@@ -360,7 +365,7 @@ function renderPlay(usable) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
       <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
   }
-  const queue = D?.queues.find(q => q.id === L.queueId), name = queue?.description || 'Lobi';
+  const queue = D?.queues.find(q => q.id === L.queueId), name = L.practice ? 'Antrenman modu' : L.custom ? 'Özel oyun' : queue?.description || 'Lobi';
   const pen = S.search?.penalty || 0;
   const roles = !L.positions || (L.first && L.first !== 'UNSELECTED');
   const me = L.party?.[0] || { name: '', icon: 0, level: 0, frame: 'border-1' }, rest = (L.party || []).slice(1);
@@ -371,11 +376,12 @@ function renderPlay(usable) {
     <div class="self">${medal(me)}${nick(me)}</div>
     ${L.positions ? `<div class="rslots">${slot('first', L.first)}${roles && L.first !== 'FILL' ? slot('second', L.second) : ''}</div>
     <div class="rolebar">${Object.keys(POS).map(k => `<button class="${cur === k ? 'on' : ''}" data-role="${roleSlot}" data-v="${k}" aria-label="${POS[k]}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${roleImg(k, cur === k)}</button>`).join('')}</div>` : ''}
-    ${L.maxMembers > 1 ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
+    ${L.maxMembers > 1 && !L.custom ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
       ? `<div class="mate" data-k="m">${medal(rest[i])}${nick(rest[i])}${L.positions ? `<span>${[rest[i].first, rest[i].second].filter(v => POS[v]).map(v => roleImg(v)).join('')}</span>` : ''}</div>`
       : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
     ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}</div>`);
-  playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
+  if (L.custom) playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="start" ${L.leader ? '' : 'disabled'}>${L.leader ? 'Başlat' : 'Lider başlatacak'}</button>`;
+  else playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
 }
 let roleSlot = 'first', playBar = '';
 const roleImg = (v, on) => `<img src="/lol/${on ? 'posh' : 'pos'}-${v.toLowerCase()}.png" alt="${POS[v]}">`;
@@ -399,7 +405,8 @@ function queues() {
   if (!all.length) return empty('Yükleniyor', '');
   const m = MAPS.find(x => x.id === mapSel);
   if (!m) return `<div class="maps">${MAPS.filter(x => all.some(q => mapOf(q) === x)).map((x, i) =>
-    `<button class="map ${x.id}" data-k="map-${x.id}" data-map="${x.id}" style="--i:${i * 5};view-transition-name:map-${x.id}">${mapArt(x)}<b>${x.name}</b></button>`).join('')}</div>`;
+    `<button class="map ${x.id}" data-k="map-${x.id}" data-map="${x.id}" style="--i:${i * 5};view-transition-name:map-${x.id}">${mapArt(x)}<b>${x.name}</b></button>`).join('')}
+    <button class="mode" data-k="practice" data-do="practice" style="--i:12"><b>Antrenman modu</b>${chevron}</button></div>`;
   const rank = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
   return mapHero(m, m.name, true) + `<div class="modes" data-k="modes">${all.filter(q => mapOf(q) === m).sort((a, b) => rank(a) - rank(b)).map((q, i) =>
     `<button class="mode" data-k="q${q.id}" data-queue="${q.id}" style="--i:${i}"><b>${esc(q.description || q.name)}</b>${chevron}</button>`).join('')}</div>`;
@@ -413,9 +420,9 @@ function teamBoard(c) {
   const col = (title, t, b, k) => `<div class="col ${k}"><h2>${title}</h2>${b.length ? `<div class="bans">${b.map(id => `<div class="ban">${champImg(id)}</div>`).join('')}</div>` : ''}${t.map(p => {
     const id = p.champion || p.intent, role = p.position.toUpperCase();
     const free = !p.me && [p.swapOrder, p.swapRole].some(w => w?.state === 'AVAILABLE'), tag = free ? 'button' : 'div';
-    return `<${tag} ${free ? `data-mate="${p.cell}"` : ''} class="pl ${p.me ? 'me' : ''} ${p.turn ? 'turn' : ''} ${!p.champion ? 'hint' : ''}"><div class="face">${id ? champImg(id) : ''}${p.order ? `<em>${p.order}</em>` : ''}</div><div class="info">${id ? `<b>${esc(by.champ[id]?.name)}</b>` : ''}<span>${POS[role] ? roleImg(role) : ''}${free ? '<svg class="sw" viewBox="0 0 24 24" aria-label="Değişim iste"><path d="M4 9h14l-4-4M20 15H6l4 4"/></svg>' : ''}</span></div></${tag}>`;
+    return `<${tag} ${free ? `data-mate="${p.cell}"` : ''} class="pl ${p.me ? 'me' : ''} ${p.turn ? 'turn' : ''} ${!p.champion ? 'hint' : ''}"><div class="face">${id ? champImg(id) : ''}${p.order ? `<em>${p.order}</em>` : ''}${POS[role] ? `<i>${roleImg(role)}</i>` : ''}</div><div class="info">${id ? `<b>${esc(by.champ[id]?.name)}</b>` : ''}${free ? `<span class="sw">${arrows}Değiş</span>` : ''}</div></${tag}>`;
   }).join('')}</div>`;
-  const hide = c.bench && !c.theirTeam.some(p => p.champion); // ARAM'da rakip gizli
+  const hide = !c.theirTeam.length || c.bench && !c.theirTeam.some(p => p.champion); // ARAM'da rakip gizli
   return `<div class="board ${hide ? 'solo' : ''}" data-k="board">${col('Takımın', c.myTeam, c.myBans, 'us')}${hide ? '' : col('Rakip', c.theirTeam, c.theirBans, 'them')}</div>`;
 }
 function choice(c) { return picked || c.selected; }
@@ -586,7 +593,7 @@ function renderSpells(c) {
 function sheet(title, text, options, html = '') {
   sheetActions = options;
   $('sheet').innerHTML = `<div class="sheet"><h1>${esc(title)}</h1>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
-    ${options.map((o, i) => `<button class="${o.main ? 'big' : 'queue mini'}" data-opt="${i}">${esc(o.label)}</button>`).join('')}<button class="big alt" data-close>Vazgeç</button></div>`;
+    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
   $('sheet').hidden = false;
 }
 const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };

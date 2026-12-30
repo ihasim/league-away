@@ -52,7 +52,7 @@ JsonObject Session(string ph)
 JsonObject Timer(string ph, int ms) => new() { ["phase"] = ph, ["adjustedTimeLeftInPhase"] = ms, ["totalTimeInPhase"] = ms, ["isInfinite"] = false, ["internalNowInEpochMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
 void Finish(int cell, int ch) { var a = Acts().First(x => (int)x["id"] == 10 + cell); a["completed"] = true; a["isInProgress"] = false; a["championId"] = ch; session[cell < 5 ? "myTeam" : "theirTeam"][cell % 5]["championId"] = ch; }
 IEnumerable<JsonNode> Acts() => session["actions"].AsArray().SelectMany(g => g.AsArray());
-JsonNode Me() => session["myTeam"][2];
+JsonNode Me() => session["myTeam"].AsArray().First(x => (int)x["cellId"] == 2);
 
 using var rsa = RSA.Create(2048);
 var req = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -123,9 +123,22 @@ app.Run(async c =>
             case "GET /lol-game-queues/v1/queues": res = queues; break;
             case "GET /lol-lobby/v2/lobby": if (lobby is null) Fail(404, "LOBBY_NOT_FOUND"); else res = lobby; break;
             case "POST /lol-lobby/v2/lobby":
-                int q = (int)body["queueId"]; phase = "Lobby";
+                phase = "Lobby";
+                if (body["customGameLobby"] is { } custom)
+                {
+                    if ((string)custom["configuration"]["gameMode"] != "PRACTICETOOL" || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
+                    lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true }, ["gameConfig"] = new JsonObject { ["queueId"] = -1, ["isCustom"] = true, ["gameMode"] = "PRACTICETOOL", ["showPositionSelector"] = false, ["maxLobbySize"] = 10 } };
+                    res = lobby; break;
+                }
+                int q = (int)body["queueId"];
                 lobby = new JsonObject { ["canStartActivity"] = q == 450, ["members"] = Members(q == 420 ? 1 : q == 440 ? 3 : 5), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["firstPositionPreference"] = "UNSELECTED", ["secondPositionPreference"] = "UNSELECTED" }, ["gameConfig"] = new JsonObject { ["queueId"] = q, ["showPositionSelector"] = q != 450, ["maxLobbySize"] = q == 420 ? 2 : 5 } };
                 res = lobby; break;
+            case "POST /lol-lobby/v1/lobby/custom/start-champ-select":
+                if (lobby?["gameConfig"]?["isCustom"] is null) { Fail(400, "NOT_CUSTOM"); break; }
+                phase = "ChampSelect"; session = Session("BAN_PICK"); session["actions"] = new JsonArray(new JsonArray(new JsonObject { ["id"] = 1, ["actorCellId"] = 2, ["type"] = "pick", ["championId"] = 0, ["completed"] = false, ["isInProgress"] = true, ["isAllyAction"] = true }));
+                foreach (var k in new[] { "pickOrderSwaps", "positionSwaps", "theirTeam" }) session[k] = new JsonArray();
+                session["myTeam"] = new JsonArray(session["myTeam"][2].DeepClone()); session["queueId"] = -1;
+                res = new JsonObject { ["success"] = true, ["failedPlayers"] = new JsonArray() }; break;
             case "DELETE /lol-lobby/v2/lobby": lobby = null; phase = "None"; break;
             case "PUT /lol-lobby/v2/lobby/members/localMember/position-preferences":
                 lobby["localMember"]["firstPositionPreference"] = (string)body["firstPreference"]; lobby["localMember"]["secondPositionPreference"] = (string)body["secondPreference"]; lobby["canStartActivity"] = true;
