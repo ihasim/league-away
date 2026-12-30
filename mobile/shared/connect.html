@@ -29,12 +29,12 @@ main{animation:rise .5s var(--ease) both;display:flex;flex-direction:column;alig
 <body><main>
 <div class="mark"><i></i><i></i><svg viewBox="0 0 180 180" aria-hidden="true"><path d="M52 24h76v34H52z" fill="#f1ece0"/><ellipse cx="90" cy="102" rx="52" ry="54" fill="#f1ece0"/><ellipse cx="90" cy="103" rx="32" ry="35" fill="#0e1a29"/><circle cx="90" cy="104" r="14" fill="#e2be74"/></svg></div>
 <h1 id="title">Bilgisayarını bağla</h1>
-<p id="text">Bilgisayarda LoL On Toilet’i aç, penceredeki 6 haneli kodu buraya yaz.</p>
+<p id="text">Bilgisayardaki 6 haneli kodu gir.</p>
 <form id="form"><div class="boxes" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="6 haneli bağlantı kodu"></form>
 <p id="msg" role="status"></p>
-<button id="manual" type="button">Bilgisayar bulunamıyor mu?</button>
-<div id="more" hidden><p>Bilgisayardaki pencerede yazan adresi gir, sonra kodu tekrar yaz.</p><input id="host" inputmode="decimal" placeholder="192.168.1.18" autocomplete="off" aria-label="Bilgisayar adresi"></div>
+<button id="manual" type="button">Adresi elle gir</button>
+<div id="more" hidden><input id="host" inputmode="decimal" placeholder="192.168.1.18" autocomplete="off" aria-label="Bilgisayar adresi"></div>
 <button id="cancel" type="button" hidden>Kodla yeniden bağlan</button>
 </main>
 <script>
@@ -52,12 +52,12 @@ function mode(isBusy, saved) {
   $('form').hidden = isBusy && saved; $('manual').hidden = isBusy; $('cancel').hidden = !(isBusy && saved);
   if (isBusy) $('more').hidden = true;
   $('title').textContent = isBusy ? 'Bilgisayar aranıyor' : 'Bilgisayarını bağla';
-  $('text').textContent = isBusy ? 'Aynı Wi-Fi’daki bilgisayarına bakıyorum.' : 'Bilgisayarda LoL On Toilet’i aç, penceredeki 6 haneli kodu buraya yaz.';
+  $('text').textContent = isBusy ? '' : 'Bilgisayardaki 6 haneli kodu gir.';
 }
 // Yerel taraf durumu buradan bildirir: searching | code | wrong | notfound | offline
 window.lotEvent = (state, saved) => {
   mode(state === 'searching', !!saved);
-  $('msg').textContent = { wrong: 'Kod yanlış. Bilgisayardaki güncel koda bak.', notfound: 'Bilgisayar bulunamadı. Program açık mı, telefon aynı Wi-Fi’da mı?', offline: 'Telefon Wi-Fi’a bağlı değil.' }[state] || '';
+  $('msg').textContent = { wrong: 'Kod yanlış.', notfound: 'Bilgisayar bulunamadı. Aynı Wi-Fi’da olmalısınız.', offline: 'Telefon Wi-Fi’a bağlı değil.' }[state] || '';
   if (state !== 'searching') { $('code').value = ''; draw(); }
   if (state === 'wrong') { $('form').classList.remove('bad'); void $('form').offsetWidth; $('form').classList.add('bad'); $('code').focus(); }
 };

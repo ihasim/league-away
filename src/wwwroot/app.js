@@ -8,7 +8,6 @@ const iosBridge = window.webkit?.messageHandlers?.lot;
 const inApp = !!(window.LoTNative || iosBridge);
 const native = msg => window.LoTNative ? window.LoTNative.post(JSON.stringify(msg)) : iosBridge?.postMessage(msg);
 const norm = s => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[^a-z0-9ı]/g, '').replace(/ı/g, 'i');
-const plain = s => new DOMParser().parseFromString(String(s ?? '').replace(/<br\s*\/?>/gi, ' '), 'text/html').body.textContent;
 
 let S = { connected: false, phase: 'None' };   // bilgisayardan gelen durum
 let D = null;                                   // şampiyonlar, rünler, büyüler, sıralar
@@ -205,7 +204,7 @@ function renderHead(c, usable) {
   const h = $('head');
   if (!c || !usable) {
     h.className = '';
-    return put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span class="small muted dotline ${usable && S.connected ? 'on' : ''}">${!usable ? 'Bağlı değil' : S.connected ? 'LoL bağlı' : 'LoL kapalı'}</span></div>`);
+    return put(h, `<div class="status"><b class="brand">LoL On Toilet</b><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
   }
   const [text, cls] = headline(c);
   h.className = 'live ' + cls;
@@ -213,8 +212,7 @@ function renderHead(c, usable) {
   const team = t => `<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div>`;
   put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
     <div class="status"><b>${esc(text)}</b><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
-    <div class="teams">${team(c.myTeam)}${team(c.theirTeam)}</div>
-    ${c.bans.length ? `<div class="bans" aria-label="Yasaklananlar">${c.bans.map(champImg).join('')}</div>` : ''}`);
+    <div class="teams">${team(c.myTeam)}${team(c.theirTeam)}</div>`);
   tick();
 }
 function tick() {
@@ -238,46 +236,42 @@ function tick() {
 setInterval(tick, 250);
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-const empty = (t, p, extra = '') => `<div class="empty"><h1>${t}</h1><p class="muted">${p}</p>${extra}</div>`;
+const empty = (t, p, extra = '') => `<div class="empty"><h1>${t}</h1>${p ? `<p class="muted">${p}</p>` : ''}${extra}</div>`;
 
 function renderPlay(usable) {
   const el = $('play');
-  if (needPair) return put(el, empty('Bağlantı kodunu gir', 'Bilgisayardaki LoL On Toilet penceresinde yazan 6 haneli kod.', '<div class="codeform"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Bağlantı kodu"></div>'));
-  if (!usable) return put(el, empty('Bilgisayar aranıyor', 'Program açık mı, telefon aynı Wi-Fi’da mı? Bağlantı gelince kendiliğinden devam eder.', inApp && Date.now() - lostAt > 6000 ? '<div class="codeform"><button class="big alt" data-native="start">Ağda yeniden ara</button></div>' : ''));
-  if (!S.connected) return put(el, empty('LoL kapalı', 'Bilgisayarda LoL istemcisini açınca burası canlanır. Bu arada rünlerini hazırlayabilirsin.'));
+  if (needPair) return put(el, empty('Bağlantı kodunu gir', '', '<div class="codeform"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Bağlantı kodu"></div>'));
+  if (!usable) return put(el, empty('Bilgisayar aranıyor', 'Aynı Wi-Fi’da olmalısınız.', inApp && Date.now() - lostAt > 6000 ? '<div class="codeform"><button class="big alt" data-native="start">Ağda yeniden ara</button></div>' : ''));
+  if (!S.connected) return put(el, empty('LoL kapalı', 'Bilgisayarda LoL’ü aç.'));
   const p = S.phase;
   if (p === 'ReadyCheck') {
     const a = S.ready?.playerResponse;
-    if (a === 'Accepted' || a === 'Declined') return put(el, empty(a === 'Accepted' ? 'Kabul ettin' : 'Reddettin', 'Diğer oyuncular bekleniyor.'));
+    if (a === 'Accepted' || a === 'Declined') return put(el, empty(a === 'Accepted' ? 'Kabul ettin' : 'Reddettin', ''));
     return put(el, `<div class="ready"><h1>Maç bulundu</h1><div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" id="ringfg" cx="50" cy="50" r="45"/></svg><div class="clock" id="rtime"></div></div>
       <button class="big" data-do="accept">Kabul et</button><button class="big alt" data-do="decline">Reddet</button></div>`), tick();
   }
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
   if (p === 'GameStart' || p === 'InProgress') return put(el, empty('Oyun başladı', 'Masaya koş!'));
-  if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Yeniden bağlanmak için bilgisayarın başına geçmen gerekiyor.'));
-  if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, empty('Oyun bitti', 'Yeni bir sıra seçebilirsin.') + queues());
+  if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
+  if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, empty('Oyun bitti', '') + queues());
   const L = S.lobby;
   if (!L) return put(el, queues());
   if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
-      <p class="muted" style="margin-bottom:28px">Tahmini süre ${mmss(S.search?.estimatedQueueTime || 0)}. Ekranı açık tut, maç çıkınca burada kabul edeceksin.</p>
       <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
   }
   const name = D?.queues.find(q => q.id === L.queueId)?.description || 'Lobi';
   const role = (n, cur, other) => `<div class="chips roles">${Object.entries(POS).map(([k, v]) =>
     `<button class="chip ${cur === k ? 'on' : ''}" data-role="${n}" data-v="${k}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${v}</button>`).join('')}</div>`;
   const pen = S.search?.penalty || 0;
-  put(el, `<h2 style="font-size:20px">${esc(name)}</h2><p class="muted small">Lobide ${L.members}${L.maxMembers ? ' / ' + L.maxMembers : ''} kişi</p>
-    ${L.positions ? `<h2>Birinci rol</h2>${role('first', L.first, L.second)}${L.first === 'FILL' ? '' : `<h2>İkinci rol</h2>${role('second', L.second, L.first)}`}` : ''}
-    ${L.slots ? '<p class="info small" style="margin-top:16px" data-k="slots">Bu modda şampiyon lobide seçilir. LoL’de en son hangi şampiyonları ayarladıysan onlarla girersin.</p>' : ''}
-    <div class="stack" style="margin-top:26px">
-      ${pen ? `<p class="info small">Sıra cezan var: ${mmss(pen)}</p>` : ''}
-      ${L.leader ? `<button class="big" data-do="search" ${L.canStart ? '' : 'disabled'}>Maç ara</button>` : '<p class="info small">Aramayı lobi lideri başlatabilir.</p>'}
-      ${L.leader && !L.canStart ? '<p class="muted small">Henüz başlatılamıyor. Rollerini seç, lobideki herkesin hazır olduğuna bak.</p>' : ''}
-      <button class="big alt" data-do="leave">Lobiden çık</button></div>
-    ${L.leader ? `<h2 style="margin-top:34px">Başka bir sıraya geç</h2>${queues(L.queueId)}` : ''}`);
-}
-const ART = { 420: 266, 440: 141, 400: 103, 480: 221, 450: 201 };
+  const roles = !L.positions || (L.first && L.first !== 'UNSELECTED');
+  put(el, `<h1 class="title">${esc(name)}</h1>
+    ${L.positions ? role('first', L.first, L.second) + (roles && L.first !== 'FILL' ? '<div class="gap"></div>' + role('second', L.second, L.first) : '') : ''}
+    ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}
+    <div class="stack" style="margin-top:30px">
+      <button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>
+      <button class="big alt" data-do="leave">Lobiden çık</button></div>`);
+}const ART = { 420: 266, 440: 141, 400: 103, 480: 221, 450: 201 };
 const ORDER = [420, 440, 400, 480, 450];
 function queues(cur) {
   const list = (D?.queues || []).filter(q => q.id !== cur).sort((a, b) => {
@@ -285,8 +279,8 @@ function queues(cur) {
     return o(a) - o(b);
   });
   if (!list.length) return empty('Sıralar yükleniyor', '');
-  return (cur ? '' : '<h2 style="font-size:20px">Ne oynuyoruz?</h2>') + `<div class="queues">${list.map((q, i) =>
-    `<button class="queue" style="--i:${i * 3}" data-k="q${q.id}" data-queue="${q.id}"><img src="${splash(ART[q.id] || 99)}" alt=""><b>${esc(q.description || q.name)}</b>${q.isRanked ? '<span class="small tag">Dereceli</span>' : ''}</button>`).join('')}</div>`;
+  return (cur ? '' : '<h1 class="title">Ne oynuyoruz?</h1>') + `<div class="queues">${list.map((q, i) =>
+    `<button class="queue" style="--i:${i * 3}" data-k="q${q.id}" data-queue="${q.id}"><img src="${splash(ART[q.id] || 99)}" alt=""><b>${esc(q.description || q.name)}</b></button>`).join('')}</div>`;
 }
 
 // ---------- şampiyon ----------
@@ -297,14 +291,14 @@ function renderChamps(c) {
   const ban = c.mode === 'ban';
   $('champs').className = ban ? 'ban-mode' : '';
   const benchOn = Array.isArray(c.bench);
-  put($('bench'), benchOn ? `<h2 style="margin-top:4px">Yedekteki şampiyonlar</h2><div class="grid">${c.bench.map(id =>
-    `<button class="champ" data-k="b${id}" data-bench="${id}"><span class="pic">${champImg(id)}</span><span class="n">${esc(by.champ[id]?.name)}</span></button>`).join('') || '<p class="muted small" style="grid-column:1/-1">Yedekte kimse yok.</p>'}</div>
+  put($('bench'), benchOn ? `<div class="gap"></div><div class="grid">${c.bench.map(id =>
+    `<button class="champ" data-k="b${id}" data-bench="${id}"><span class="pic">${champImg(id)}</span><span class="n">${esc(by.champ[id]?.name)}</span></button>`).join('') || ''}</div>
     ${c.rerolls > 0 ? `<button class="big alt" style="margin:14px 0" data-do="reroll">Zar at (${c.rerolls})</button>` : ''}` : '');
   const done = c.mode === 'done';
   document.querySelector('.searchbar').hidden = done;
   if (done) {
     put($('bar'), '');
-    put($('grid'), benchOn ? '' : `<div style="grid-column:1/-1">${empty(c.champion ? esc(by.champ[c.champion]?.name) + ' kilitlendi' : 'Bekleniyor', 'Rününü ve kostümünü alttaki sekmelerden ayarla.')}</div>`);
+    put($('grid'), benchOn ? '' : `<div style="grid-column:1/-1">${empty(c.champion ? esc(by.champ[c.champion]?.name) + ' kilitlendi' : 'Bekleniyor', '')}</div>`);
     return;
   }
   const pool = new Set((ban ? c.bannable : c.pickable) || []);
@@ -317,7 +311,7 @@ function renderChamps(c) {
   const n = by.champ[sel]?.name;
   if (ban) put($('bar'), `<button class="big red" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Yasaklanıyor…' : n ? esc(n) + ' yasakla' : 'Yasaklanacak şampiyonu seç'}</button>`);
   else if (c.mode === 'pick') put($('bar'), `<button class="big" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Kilitleniyor…' : n ? esc(n) + ' kilitle' : 'Şampiyon seç'}</button>`);
-  else put($('bar'), `<p class="muted small">${n ? `Takımın <b>${esc(n)}</b> düşündüğünü görüyor.` : 'Dokunduğun şampiyonu takımın görür.'} Sıra gelince kilitlersin.</p>`);
+  else put($('bar'), '');
 }
 
 // ---------- rün ----------
@@ -360,7 +354,7 @@ async function loadSuggestions(c) {
 
 function renderRunes(c) {
   const el = $('runes');
-  if (!D) return put(el, empty('Rünler henüz yok', 'LoL istemcisi bir kez bağlanınca rünler buraya gelir.'));
+  if (!D) return put(el, empty('Rünler henüz yok', 'Bilgisayarda LoL’ü aç.'));
   ensureDraft(c); loadSuggestions(c);
   const d = draft, now = { primary: d.primary, sub: d.sub, perks: flat(d) };
   const rune = (id, attr, on, cls = '') => `<button class="rune ${cls} ${on ? 'on' : ''}" ${attr} aria-pressed="${on}" aria-label="${esc(by.perk[id]?.name)}"><img src="${img(by.perk[id]?.iconPath)}" alt=""></button>`;
@@ -376,15 +370,14 @@ function renderRunes(c) {
   const loaded = mine.find(p => complete(d) && same(now, p));
   const allowed = by.style[d.primary].allowedSubStyles.filter(i => by.style[i]);
   put(el, `
-    <div class="who">${champ ? champImg(runeChamp) : ''}<div><b>${champ ? esc(champ.name) : 'Şampiyon seçilmedi'}</b><span class="small muted">${mine.length ? `${mine.length} kayıtlı rün` : 'Kayıtlı rün yok'}</span></div>
+    <div class="who">${champ ? champImg(runeChamp) : ''}<div><b>${champ ? esc(champ.name) : 'Rünler'}</b></div>
       ${c ? '' : `<button class="link" data-champpick>${champ ? 'Değiştir' : 'Şampiyon seç'}</button>`}
       ${loaded ? `<button class="link" data-del="${esc(loaded.id)}">Kaydı sil</button>` : ''}</div>
     ${chips ? `<div class="chips">${chips}</div>` : ''}
-    <h2>Ana rün yolu</h2>${styles(D.styles.map(s => s.id), d.primary, 'data-primary')}
+    <div class="gap"></div>${styles(D.styles.map(s => s.id), d.primary, 'data-primary')}
     <div class="tree" style="--c:${COLOR[d.primary]}">${runeRows(d.primary).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-main="${i}" data-p="${p}"`, d.main[i] === p, i ? '' : 'key')).join('')}</div>`).join('')}</div>
-    <h2>İkinci rün yolu <span class="muted small">(farklı sıralardan 2 rün)</span></h2>${styles(allowed, d.sub, 'data-sub')}
+    <div class="gap"></div>${styles(allowed, d.sub, 'data-sub')}
     <div class="tree" style="--c:${COLOR[d.sub]}">${runeRows(d.sub).slice(1).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-second="${i + 1}" data-p="${p}"`, d.second.some(x => x.id === p))).join('')}</div>`).join('')}</div>
-    <h2>Ek özellikler</h2>
     <div class="tree" style="--c:#e2be74">${shardRows(d.primary).map((r, i) => `<div class="row">${r.perks.map(p => rune(p, `data-shard="${i}" data-p="${p}"`, d.shards[i] === p, 'shard')).join('')}</div>`).join('')}</div>`);
   const active = (S.pages || []).find(p => p.current);
   const applied = active && complete(d) && same(now, pageSrc(active));
@@ -401,10 +394,9 @@ function runeTap(b) {
     else { if (d.second.length === 2) d.second.shift(); d.second.push({ row, id: p }); }
   }
   dirty = true;
-  const k = by.perk[p]; if (k) toast(k.name + (b.dataset.shard ? '' : ': ' + short(plain(k.shortDesc))), false, img(k.iconPath));
+  const k = by.perk[p]; if (k) toast(k.name, false, img(k.iconPath));
   render();
 }
-const short = s => s.length > 120 ? s.slice(0, 117) + '…' : s;
 
 async function applyRunes(overwrite) {
   const d = draft, now = { primary: d.primary, sub: d.sub, perks: flat(d) };
@@ -422,14 +414,14 @@ async function applyRunes(overwrite) {
 // ---------- kostüm ----------
 function renderSkins(c) {
   const el = $('skins');
-  if (!c?.champion) return put(el, empty('Önce şampiyonunu kilitle', 'Kostümlerin seçtiğin şampiyona göre burada çıkar.'));
+  if (!c?.champion) return put(el, empty('Önce şampiyonunu kilitle', ''));
   if (!c.skins) return put(el, empty('Kostümler yükleniyor', ''));
   const owned = c.skins.filter(s => s.unlocked || s.chromas.some(x => x.unlocked));
   put(el, `<div class="skins">${owned.map(s => {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
-    return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}<small>${on ? 'Seçili' : 'Seçmek için dokun'}</small></span></button>
+    return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}</span></button>
       ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk') : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name)).join('')}</div>` : ''}</div>`;
-  }).join('')}</div><p class="muted small" style="margin-top:16px;text-align:center">Sadece sahip olduğun kostümler gösteriliyor.</p>`);
+  }).join('')}</div>`);
 }
 function dot(id, colors, cur, label) {
   const ok = (colors || []).filter(x => /^#[0-9a-f]{3,8}$/i.test(x));
@@ -442,8 +434,8 @@ function renderSpells(c) {
   if (!c || !D) return;
   const mode = D.queues.find(q => q.id === c.queueId)?.gameMode || 'CLASSIC';
   const list = D.spells.filter(s => (s.gameModes || []).includes(mode));
-  put($('spells'), `<div class="spellpair">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellSlot ? 'on' : ''}"><img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt=""><span><span class="small muted">${i ? 'F' : 'D'} tuşu</span><br><b>${esc(by.spell[id]?.name || 'Boş')}</b></span></button>`).join('')}</div>
-    <div class="grid">${list.map(s => `<button class="champ ${c.spells.includes(s.id) ? 'on' : ''}" data-spell="${s.id}"><span class="pic"><img src="${img(s.iconPath)}" alt=""></span><span class="n">${esc(s.name)}</span></button>`).join('')}</div>`);
+  put($('spells'), `<div class="spellpair">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellSlot ? 'on' : ''}"><img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt=""><b>${i ? 'F' : 'D'}</b></button>`).join('')}</div>
+    <div class="grid">${list.map(s => `<button class="champ ${c.spells.includes(s.id) ? 'on' : ''}" data-spell="${s.id}"><span class="pic"><img src="${img(s.iconPath)}" alt="${esc(s.name)}"></span></button>`).join('')}</div>`);
 }
 
 // ---------- alt pencere ----------

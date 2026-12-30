@@ -15,7 +15,7 @@ sealed class MainForm : Form
 
     readonly Store _store; readonly Hub _hub; readonly int _port;
     readonly Label _code = new() { Size = new(264, 96), TextAlign = ContentAlignment.MiddleCenter, BackColor = Panel, ForeColor = Gold, Font = new Font("Segoe UI Semibold", 34) };
-    readonly Label _lol = Caption(10), _phone = Caption(10), _wall = Caption(9), _hint = Caption(9.5f);
+    readonly Label _lol = Caption(10), _phone = Caption(10), _hint = Caption(9.5f);
     readonly Button _wallButton;
     readonly NotifyIcon _tray;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
@@ -37,7 +37,7 @@ sealed class MainForm : Form
         _hint.ForeColor = Muted;
         _wallButton = Button("Güvenlik duvarı izni ver", (_, _) => AllowFirewall());
         var renew = Button("Kodu yenile, telefonları çıkar", (_, _) => { _store.NewToken(); _hub.DropPhones(); RefreshStatus(); });
-        flow.Controls.AddRange([title, _code, _hint, _lol, _phone, _wall, _wallButton, renew]);
+        flow.Controls.AddRange([title, _code, _hint, _lol, _phone, _wallButton, renew]);
         foreach (Control c in flow.Controls) c.Margin = new Padding(0, 5, 0, 5);
         Controls.Add(flow);
 
@@ -76,7 +76,7 @@ sealed class MainForm : Form
                 .Select(u => (Ip: u.Address.ToString(), n.Name, Gate: n.Props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork))))
             .OrderByDescending(x => x.Gate).Select(x => _port == 8777 ? x.Ip : $"{x.Ip}:{_port}").ToArray();
         _hint.Text = ips.Length > 0
-            ? $"Telefondaki uygulamaya bu kodu gir. İkisi de aynı Wi-Fi'da olmalı.\nBulamazsa adres: {ips[0]}"
+            ? ips[0]
             : "Ağ bağlantısı yok. Bilgisayarı Wi-Fi'a bağla.";
     }
     void RefreshStatus()
@@ -106,8 +106,6 @@ sealed class MainForm : Form
         });
         if (IsDisposed) return;
         bool ok = output.Contains(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
-        _wall.Text = ok ? "●  Güvenlik duvarı izni var" : "Telefon sayfayı açamıyorsa Windows engelliyordur. Alttaki düğme sadece yerel ağa izin verir.";
-        _wall.ForeColor = ok ? Good : Bad;
         _wallButton.Visible = !ok;
     }
 
