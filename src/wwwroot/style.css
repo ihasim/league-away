@@ -2,7 +2,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0;background:var(--bg)}
-body{background:radial-gradient(120% 60% at 50% 0,#16304a 0,transparent 70%),var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{background:radial-gradient(120% 60% at 50% 0,#16304a 0,transparent 70%),var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;isolation:isolate;height:100dvh;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation;transition:transform .16s var(--ease),opacity .2s,box-shadow .25s,background .25s}
 button:active:not(:disabled){transform:scale(.955)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -72,7 +72,38 @@ section.enter{animation:slide .34s var(--ease) both}
 .modes{display:grid;gap:10px;padding-top:14px}
 .mode{display:flex;align-items:center;justify-content:space-between;min-height:64px;padding:0 18px;border-radius:18px;background:linear-gradient(90deg,var(--raise),var(--panel));box-shadow:inset 0 0 0 1px var(--line);animation:rise .4s var(--ease) both;animation-delay:calc(var(--i)*45ms + 80ms)}
 .mode b{font-size:19px}.mode svg{color:var(--gold)}
-.map.open+.chips{margin-top:18px}
+#bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+#bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 35%;opacity:0;filter:brightness(1.35) saturate(1.15);transition:opacity .55s}
+#bg img.on{opacity:1}
+#bg::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(rgba(9,14,23,.35),transparent 30%,rgba(9,14,23,.75) 85%);opacity:0;transition:opacity .55s}#bg:has(.on)::after{opacity:1}
+#play:has(.lobby){min-height:100%;display:flex}
+.lobby{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;padding-top:6px}
+.lobby h1{display:flex;align-items:center;gap:9px;font-size:19px;font-weight:650;text-shadow:0 2px 10px #000}.lobby h1 img{width:34px;height:34px}
+.medal{--d:42px;position:relative;width:var(--d);height:var(--d);flex:none}
+.medal .face{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover;background:var(--raise);transform:scale(1.03)}
+.medal .frame{position:absolute;max-width:none;pointer-events:none;filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
+.border .frame{width:calc(var(--d)*2.688);left:calc(var(--d)*-.831);top:calc(var(--d)*-.753)}
+.wings .frame{width:calc(var(--d)*2.994);left:calc(var(--d)*-.991);top:calc(var(--d)*-1.82)}
+.medal em{position:absolute;left:50%;bottom:calc(var(--d)*-.16);transform:translateX(-50%);padding:0 8px;border-radius:9px;background:#0b1320;box-shadow:0 0 0 1px var(--gold-deep);color:var(--text);font:650 13px/18px system-ui}
+.crown{width:.95em;height:.95em;margin-right:.3em;vertical-align:-.1em;fill:var(--gold)}
+.medal.none{border-radius:50%;border:2px dashed rgba(241,236,224,.28)}
+.self{display:grid;justify-items:center;margin-top:clamp(58px,9.5dvh,104px);animation:rise .5s var(--ease) both}
+.self .medal{--d:clamp(70px,10.5dvh,102px)}
+.self b{margin-top:clamp(34px,5.4dvh,56px);font-size:24px;line-height:1.1;font-weight:750;text-shadow:0 2px 12px #000;max-width:86vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rslots{display:flex;align-items:center;gap:14px;margin-top:10px}
+.rslot{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:rgba(9,14,23,.78);box-shadow:inset 0 0 0 2px var(--line)}
+.rslot.second{width:48px;height:48px}.rslot.on{box-shadow:inset 0 0 0 2px var(--gold),0 0 18px -2px var(--gold)}
+.rslot img{width:56%}.rslot i{font:300 28px/1 system-ui;color:var(--gold)}
+.rolebar{display:flex;width:100%;max-width:400px;margin-top:10px;padding:4px;border-radius:18px;background:rgba(9,14,23,.78);box-shadow:inset 0 0 0 1px var(--line)}
+.rolebar button{flex:1;display:grid;place-items:center;height:50px;border-radius:14px}.rolebar img{width:30px;height:30px}
+.rolebar .on{background:var(--raise);box-shadow:inset 0 0 0 2px var(--gold)}.rolebar :disabled{opacity:.22}
+.party{display:flex;justify-content:center;width:100%;margin-top:clamp(18px,3.4dvh,42px)}
+.mate{flex:1;max-width:96px;min-width:0;display:grid;justify-items:center;align-content:start}
+.mate b{margin-top:24px;max-width:100%;padding:0 3px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 6px #000}
+.mate em{font-size:11px;line-height:15px;padding:0 5px;bottom:-9px}
+.mate span{display:flex;gap:5px;height:20px;margin-top:3px}.mate span img{width:18px;height:18px}
+.lobby .muted{margin-top:14px;text-align:center}
+#play:has(.lobby){padding-bottom:12px}
 ::view-transition-group(*){animation-duration:.38s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
 .ready{text-align:center;padding-top:4vh}
@@ -93,7 +124,6 @@ section.enter{animation:slide .34s var(--ease) both}
 .chip{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 14px;border-radius:22px;background:var(--panel);white-space:nowrap;box-shadow:inset 0 0 0 1px var(--line)}
 .chip img{width:24px;height:24px}
 .chip.on{background:var(--raise);box-shadow:inset 0 0 0 2px var(--c,var(--gold)),0 0 16px -4px var(--c,var(--gold))}
-.roles .chip{flex:1;justify-content:center;padding:6px 6px;font-size:15px}
 
 .searchbar{position:sticky;top:0;z-index:3;padding:10px 0;margin:0 -16px;padding-inline:16px;background:linear-gradient(var(--bg) 75%,transparent)}
 input{width:100%;height:48px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;padding:0 16px;user-select:text;-webkit-user-select:text}

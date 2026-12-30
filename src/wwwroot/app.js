@@ -101,6 +101,7 @@ function transition(old) {
   const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
   if (now && !was) { closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellSlot = 0; }
+  if (!S.lobby) roleSlot = 'first';
   if (!now && was) tab = 'play';
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
   if (now.mode !== pickedMode) {
@@ -200,9 +201,10 @@ function render() {
   const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
   put($('tabs'), usable ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
   for (const k of ['play', 'champs', 'runes', 'skins', 'spells']) $(k).hidden = k !== shown;
+  backdrop(usable && shown === 'play' && S.connected && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
-  if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
-  if (shown === 'play') renderPlay(usable);
+  if (shown === 'play') { playBar = ''; renderPlay(usable); put($('bar'), playBar); }
+  else if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
   if (shown === 'champs') renderChamps(c);
   if (shown === 'runes') renderRunes(c);
   if (shown === 'skins') renderSkins(c);
@@ -214,6 +216,18 @@ function render() {
     setTimeout(() => el.classList.remove('enter'), 1000);
     lastTab = shown;
   }
+}
+
+/** Bütün ekranın arkasındaki görsel; boşsa sade zemin. */
+function backdrop(src) {
+  const bg = $('bg');
+  if (bg.dataset.src === src) return;
+  bg.dataset.src = src;
+  for (const old of bg.children) { old.classList.remove('on'); setTimeout(() => old.remove(), 600); }
+  if (!src) return;
+  const i = new Image(); i.alt = '';
+  i.onload = () => { if (bg.dataset.src === src) { bg.append(i); void i.offsetWidth; i.classList.add('on'); } };
+  i.src = src;
 }
 
 function headline(c) {
@@ -286,22 +300,33 @@ function renderPlay(usable) {
       <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
   }
   const queue = D?.queues.find(q => q.id === L.queueId), name = queue?.description || 'Lobi';
-  const role = (n, cur, other) => `<div class="chips roles">${Object.entries(POS).map(([k, v]) =>
-    `<button class="chip ${cur === k ? 'on' : ''}" data-role="${n}" data-v="${k}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${v}</button>`).join('')}</div>`;
   const pen = S.search?.penalty || 0;
   const roles = !L.positions || (L.first && L.first !== 'UNSELECTED');
-  put(el, `${mapHero(mapOf(queue), name)}
-    ${L.positions ? role('first', L.first, L.second) + (roles && L.first !== 'FILL' ? '<div class="gap"></div>' + role('second', L.second, L.first) : '') : ''}
-    ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}
-    <div class="stack" style="margin-top:30px">
-      <button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>
-      <button class="big alt" data-do="leave">Lobiden çık</button></div>`);
-}const GM = '/lol-game-data/assets/content/src/leagueclient/gamemodeassets/';
+  const me = L.party?.[0] || { name: '', icon: 0, level: 0, frame: 'border-1' }, rest = (L.party || []).slice(1);
+  if (L.first === 'FILL' || !roles) roleSlot = 'first';
+  const other = roleSlot === 'first' ? '' : L.first, cur = roleSlot === 'first' ? L.first : L.second;
+  const slot = (n, v) => `<button class="rslot ${n} ${roleSlot === n ? 'on' : ''}" data-rs="${n}" aria-label="${n === 'first' ? 'Birinci' : 'İkinci'} rol: ${POS[v] || 'seçilmedi'}">${POS[v] ? roleImg(v, roleSlot === n) : '<i>+</i>'}</button>`;
+  put(el, `<div class="lobby"><h1><img src="${img(GM + mapOf(queue).icon)}" alt="">${esc(name)}</h1>
+    <div class="self">${medal(me)}${nick(me)}</div>
+    ${L.positions ? `<div class="rslots">${slot('first', L.first)}${roles && L.first !== 'FILL' ? slot('second', L.second) : ''}</div>
+    <div class="rolebar">${Object.keys(POS).map(k => `<button class="${cur === k ? 'on' : ''}" data-role="${roleSlot}" data-v="${k}" aria-label="${POS[k]}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${roleImg(k, cur === k)}</button>`).join('')}</div>` : ''}
+    ${L.maxMembers > 1 ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
+      ? `<div class="mate" data-k="m">${medal(rest[i])}${nick(rest[i])}${L.positions ? `<span>${[rest[i].first, rest[i].second].filter(v => POS[v]).map(v => roleImg(v)).join('')}</span>` : ''}</div>`
+      : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
+    ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}</div>`);
+  playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
+}
+let roleSlot = 'first', playBar = '';
+const roleImg = (v, on) => `<img src="/lol/${on ? 'posh' : 'pos'}-${v.toLowerCase()}.png" alt="${POS[v]}">`;
+const nick = p => `<b>${p.leader ? '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Lider"><path d="M3 7l5 4 4-7 4 7 5-4-2 12H5z"/></svg>' : ''}${esc(p.name)}</b>`;
+const medal = p => `<div class="medal ${p.frame.split('-')[0]}">${p.icon ? `<img class="face" src="${img(`/lol-game-data/assets/v1/profile-icons/${p.icon}.jpg`)}" alt="">` : '<i class="face"></i>'}<img class="frame" src="/lol/${esc(p.frame)}.png" alt="">${p.level ? `<em>${p.level}</em>` : ''}</div>`;
+const GM = '/lol-game-data/assets/content/src/leagueclient/gamemodeassets/';
 const MAPS = [
   { id: 'sr', name: 'Sihirdar Vadisi', group: 'kSummonersRift', art: 'classic_sru/img/champ-select-planning-intro.jpg', icon: 'classic_sru/img/game-select-icon-hover.png' },
   { id: 'aram', name: 'ARAM', group: 'kARAM', art: 'aram/img/parties-background.jpg', icon: 'aram/img/game-select-icon-hover.png' },
   { id: 'alt', name: 'Diğer modlar', group: '', art: 'cherry/img/parties-background.jpg', icon: 'gamemodex/img/game-select-icon-hover.png' }
 ];
+const PARTY = { sr: 'classic_sru', aram: 'aram', alt: 'cherry' };
 const mapOf = q => MAPS.find(m => m.group && m.group === q?.gameSelectModeGroup) || (q?.gameSelectModeGroup ? MAPS[2] : MAPS[q?.gameMode === 'ARAM' ? 1 : 0]);
 const ORDER = [420, 440, 400, 480, 490, 450];
 const chevron = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
@@ -524,8 +549,11 @@ document.body.addEventListener('click', async e => {
   if (d.do) return act(d.do);
   if (d.map !== undefined) { mapSel = d.map; return go(render); }
   if (d.queue) return act('lobby', { queueId: +d.queue });
+  if (d.rs) { roleSlot = d.rs; return render(); }
   if (d.role) {
-    const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v };
+    const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v }, none = x => !x || x === 'UNSELECTED';
+    if (d.role === 'first' && d.v === L.second && d.v !== 'FILL') v.second = L.first; // yerlerini değiştir
+    if (d.role === 'first' && d.v !== 'FILL' && none(L.second)) roleSlot = 'second';
     if (v.first === 'FILL') v.second = 'UNSELECTED'; else if (!v.second || v.second === 'UNSELECTED') v.second = 'FILL';
     return act('positions', v);
   }

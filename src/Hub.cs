@@ -17,6 +17,7 @@ public sealed class Hub(Store store)
     string _state = """{"connected":false,"phase":"None"}""";
     JsonNode? _static = store.Read("static.json");
     int _skinsFor; JsonNode? _skins;
+    readonly Dictionary<string, (long until, JsonObject who)> _people = new();
 
     public bool LolConnected => _lcu is not null;
     public int PhoneCount => _phones.Count;
@@ -135,6 +136,57 @@ public sealed class Hub(Store store)
 
     // ---------- canlı durum ----------
 
+    /// <summary>Lobideki oyuncular: ad, resim, çerçeve ve roller. Önce ben.</summary>
+    async Task<JsonArray> Party(Lcu lcu, JsonNode lobby)
+    {
+        var my = S(lobby["localMember"], "puuid");
+        var list = new List<JsonObject>();
+        foreach (var m in lobby["members"] as JsonArray ?? [])
+        {
+            if (m is null) continue;
+            var p = (JsonObject)(await Person(lcu, m)).DeepClone();
+            p["me"] = my.Length > 0 && S(m, "puuid") == my;
+            p["leader"] = B(m, "isLeader");
+            p["first"] = S(m, "firstPositionPreference");
+            p["second"] = S(m, "secondPositionPreference");
+            list.Add(p);
+        }
+        return new JsonArray(list.OrderByDescending(p => B(p, "me")).ToArray<JsonNode?>());
+    }
+
+    async Task<JsonObject> Person(Lcu lcu, JsonNode m)
+    {
+        var puuid = S(m, "puuid");
+        if (_people.TryGetValue(puuid, out var known) && known.until > Environment.TickCount64) return known.who;
+        var who = await lcu.TryGet("/lol-summoner/v2/summoners/puuid/" + Uri.EscapeDataString(puuid));
+        var id = m["summonerId"]?.ToString() ?? "";
+        var look = id.Length > 0 && id.All(char.IsAsciiDigit) ? await lcu.TryGet($"/lol-regalia/v2/summoners/{id}/regalia") : null;
+        int level = Math.Max(I(who, "summonerLevel"), I(m, "summonerLevel")), icon = I(who, "profileIconId");
+        var name = S(who, "gameName");
+        var p = new JsonObject
+        {
+            ["name"] = name.Length > 0 ? name : S(m, "summonerName"),
+            ["icon"] = icon > 0 ? icon : I(m, "summonerIconId"),
+            ["level"] = level,
+            ["frame"] = Frame(look, level)
+        };
+        if (_people.Count > 200) _people.Clear();
+        // Çerçeve ya da resim oyunda değişirse bir dakika içinde yansısın.
+        _people[puuid] = (Environment.TickCount64 + (who is null || look is null ? 10_000 : 60_000), p);
+        return p;
+    }
+
+    /// <summary>Oyuncunun LoL'de seçtiği çerçeve: lig kanatları ya da seviye çerçevesi.</summary>
+    static string Frame(JsonNode? look, int level)
+    {
+        var tier = S(look?["highestRankedEntry"], "tier").ToLowerInvariant();
+        if (S(look, "crestType") == "ranked" && Tiers.Contains(tier)) return "wings-" + tier;
+        int chosen = I(look, "selectedPrestigeCrest");
+        int byLevel = level < 30 ? 1 : level < 50 ? 2 : Math.Min(21, 3 + (level - 50) / 25);
+        return "border-" + (chosen is >= 1 and <= 21 ? chosen : byLevel);
+    }
+    static readonly string[] Tiers = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
+
     async Task<JsonObject> BuildState(Lcu lcu)
     {
         var phase = (await lcu.Get("/lol-gameflow/v1/gameflow-phase"))?.ToString() ?? "None";
@@ -156,7 +208,8 @@ public sealed class Hub(Store store)
                     ["leader"] = B(me, "isLeader"),
                     ["canStart"] = B(lobby, "canStartActivity"),
                     ["first"] = S(me, "firstPositionPreference"),
-                    ["second"] = S(me, "secondPositionPreference")
+                    ["second"] = S(me, "secondPositionPreference"),
+                    ["party"] = await Party(lcu, lobby)
                 };
             }
             if (await lcu.TryGet("/lol-matchmaking/v1/search") is { } search)

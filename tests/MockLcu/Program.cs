@@ -28,6 +28,7 @@ var log = new ConcurrentQueue<string>();
 JsonObject Page(int id, string name, int p, int s, int[] ids) => new()
 { ["id"] = id, ["name"] = name, ["current"] = true, ["isEditable"] = true, ["isValid"] = true, ["primaryStyleId"] = p, ["subStyleId"] = s, ["selectedPerkIds"] = new JsonArray(ids.Select(i => (JsonNode)i).ToArray()) };
 
+JsonArray Members(int n) => new(Enumerable.Range(0, n).Reverse().Select(i => (JsonNode)new JsonObject { ["puuid"] = "p" + i, ["summonerId"] = 900 + i, ["summonerName"] = "", ["summonerIconId"] = 29, ["summonerLevel"] = 30, ["isLeader"] = i == 0, ["firstPositionPreference"] = i == 0 ? "UNSELECTED" : new[] { "TOP", "JUNGLE", "UTILITY", "FILL" }[i - 1], ["secondPositionPreference"] = i is 0 or 4 ? "UNSELECTED" : "MIDDLE" }).ToArray());
 JsonObject Session(string ph)
 {
     JsonNode Act(int id, int cell, string type, int champ, bool done, bool prog) => new JsonObject { ["id"] = id, ["actorCellId"] = cell, ["type"] = type, ["championId"] = champ, ["completed"] = done, ["isInProgress"] = prog, ["isAllyAction"] = cell < 5 };
@@ -113,11 +114,18 @@ app.Run(async c =>
             case "GET /lol-lobby/v2/lobby": if (lobby is null) Fail(404, "LOBBY_NOT_FOUND"); else res = lobby; break;
             case "POST /lol-lobby/v2/lobby":
                 int q = (int)body["queueId"]; phase = "Lobby";
-                lobby = new JsonObject { ["canStartActivity"] = q == 450, ["members"] = new JsonArray(new JsonObject()), ["localMember"] = new JsonObject { ["isLeader"] = true, ["firstPositionPreference"] = "UNSELECTED", ["secondPositionPreference"] = "UNSELECTED" }, ["gameConfig"] = new JsonObject { ["queueId"] = q, ["showPositionSelector"] = q != 450, ["maxLobbySize"] = q == 420 ? 2 : 5 } };
+                lobby = new JsonObject { ["canStartActivity"] = q == 450, ["members"] = Members(q == 420 ? 1 : q == 440 ? 3 : 5), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["firstPositionPreference"] = "UNSELECTED", ["secondPositionPreference"] = "UNSELECTED" }, ["gameConfig"] = new JsonObject { ["queueId"] = q, ["showPositionSelector"] = q != 450, ["maxLobbySize"] = q == 420 ? 2 : 5 } };
                 res = lobby; break;
             case "DELETE /lol-lobby/v2/lobby": lobby = null; phase = "None"; break;
             case "PUT /lol-lobby/v2/lobby/members/localMember/position-preferences":
-                lobby["localMember"]["firstPositionPreference"] = (string)body["firstPreference"]; lobby["localMember"]["secondPositionPreference"] = (string)body["secondPreference"]; lobby["canStartActivity"] = true; break;
+                lobby["localMember"]["firstPositionPreference"] = (string)body["firstPreference"]; lobby["localMember"]["secondPositionPreference"] = (string)body["secondPreference"]; lobby["canStartActivity"] = true;
+                foreach (var k in new[] { "first", "second" }) lobby["members"].AsArray().First(x => (string)x["puuid"] == "p0")[k + "PositionPreference"] = (string)body[k + "Preference"];
+                break;
+            case string x when x.StartsWith("GET /lol-summoner/v2/summoners/puuid/p"):
+                int who = x[^1] - '0'; res = new JsonObject { ["gameName"] = new[] { "Deneme Sihirdar", "Kuzey", "ÇokUzunİsimliOyuncu", "Mira", "Ada" }[who], ["tagLine"] = "TR1", ["profileIconId"] = new[] { 4568, 588, 29, 3150, 907 }[who], ["summonerLevel"] = new[] { 312, 47, 128, 501, 30 }[who] }; break;
+            case string x when x.StartsWith("GET /lol-regalia/v2/summoners/90"):
+                int r = x["GET /lol-regalia/v2/summoners/90".Length] - '0'; if (r == 4) { Fail(404, "yok"); break; }
+                res = new JsonObject { ["crestType"] = r is 1 or 3 ? "ranked" : "prestige", ["selectedPrestigeCrest"] = r == 0 ? 17 : 0, ["highestRankedEntry"] = new JsonObject { ["tier"] = r == 1 ? "GOLD" : "CHALLENGER" } }; break;
             case "POST /lol-lobby/v2/lobby/matchmaking/search": phase = "Matchmaking"; break;
             case "DELETE /lol-lobby/v2/lobby/matchmaking/search": phase = "Lobby"; break;
             case "GET /lol-matchmaking/v1/search": if (phase == "Matchmaking") res = new JsonObject { ["isCurrentlyInQueue"] = true, ["timeInQueue"] = 5.0, ["estimatedQueueTime"] = 95.0, ["errors"] = new JsonArray() }; else Fail(404, "none"); break;

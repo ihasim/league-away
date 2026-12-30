@@ -115,8 +115,17 @@ static class Program
             var bytes = Resource(file);
             app.MapGet(url, (HttpContext c) => { c.Response.Headers.CacheControl = "no-cache"; return Results.Bytes(bytes, type); });
         }
+        // LoL'ün rol sembolleri ve profil çerçeveleri (exe'ye gömülü).
+        app.MapGet("/lol/{name}", (string name, HttpContext c) =>
+        {
+            if (!name.All(x => char.IsAsciiLetterLower(x) || char.IsAsciiDigit(x) || x is '-' or '.') || !name.EndsWith(".png") || !HasResource(name)) return Results.NotFound();
+            c.Response.Headers.CacheControl = "private, max-age=604800";
+            return Results.Bytes(Resource(name), "image/png");
+        });
         return app;
     }
+
+    static bool HasResource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceInfo("web/" + name) is not null;
 
     static string Friendly(LcuException e) => e.Message switch
     {
