@@ -16,7 +16,7 @@ let by = { champ: {}, perk: {}, style: {}, spell: {} };
 let online = false, needPair = false;
 let tab = 'play', receivedAt = 0;
 let picked = 0, pickedMode = '';                // telefonda dokunulan ama henüz sunucudan dönmeyen şampiyon
-let spellSlot = 0;
+let spellOpen = -1; // açık olan küçük büyü penceresi: 0 = D, 1 = F
 let runeChamp = 0, draft = null, dirty = false, suggestions = [], suggestKey = '';
 let sheetActions = [];
 
@@ -100,7 +100,7 @@ addEventListener('hashchange', connect);
 function transition(old) {
   const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
-  if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellSlot = 0; }
+  if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellOpen = -1; }
   if (!S.lobby) roleSlot = 'first';
   if (!now && was) tab = 'play';
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
@@ -168,24 +168,24 @@ function nextReveal() {
   setTimeout(() => { el.remove(); nextReveal(); }, revealQ.length > 2 ? 900 : 1500);
 }
 // ---------- sıra ve rol değiştirme ----------
-const swapsOf = c => (c?.myTeam || []).filter(p => !p.me).flatMap(p => [['order', p.swapOrder], ['role', p.swapRole]].filter(x => x[1]).map(([kind, w]) => ({ p, kind, ...w })));
+const swapsOf = c => (c?.myTeam || []).filter(p => !p.me).flatMap(p => [['order', p.swapOrder], ['role', p.swapRole], ['champ', p.swapChamp]].filter(x => x[1]).map(([kind, w]) => ({ p, kind, ...w })));
 const incoming = c => swapsOf(c).find(w => w.state === 'RECEIVED');
 const mate = p => esc(by.champ[p.champion || p.intent]?.name || POS[p.position.toUpperCase()] || 'Takım arkadaşın');
 function renderAsk(c) {
   const w = incoming(c) || swapsOf(c).find(x => x.state === 'SENT');
   if (!w) return put($('ask'), '');
-  const got = w.state === 'RECEIVED', what = w.kind === 'order' ? `${w.p.order ? w.p.order + '. ' : ''}sıra` : `${POS[w.p.position.toUpperCase()] || ''} rolü`;
+  const got = w.state === 'RECEIVED', what = w.kind === 'champ' ? 'şampiyon takası' : w.kind === 'order' ? `${w.p.order ? w.p.order + '. ' : ''}sıra` : `${POS[w.p.position.toUpperCase()] || ''} rolü`;
   const b = (act, text, cls) => `<button class="${cls}" data-swap="${w.id}" data-kind="${w.kind}" data-act="${act}">${text}</button>`;
-  put($('ask'), `<div class="${got ? 'got' : ''}" data-k="${w.kind}${w.id}${w.state}"><span><b>${mate(w.p)}</b>${got ? `${what} karşılığında değişmek istiyor` : `${what} istendi`}</span>${got ? b('decline', 'Hayır', '') + b('accept', 'Değiş', 'yes') : b('cancel', 'Vazgeç', '')}</div>`);
+  put($('ask'), `<div class="${got ? 'got' : ''}" data-k="${w.kind}${w.id}${w.state}"><span><b>${mate(w.p)}</b>${got ? w.kind === 'champ' ? 'şampiyonunla takas istiyor' : `${what} karşılığında değişmek istiyor` : `${what} istendi`}</span>${got ? b('decline', 'Hayır', '') + b('accept', 'Değiş', 'yes') : b('cancel', 'Vazgeç', '')}</div>`);
 }
 const arrows = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h15l-4.500-4.500M20 15H5l4.500 4.500"/></svg>';
 function swapSheet(cell) {
   const p = cs()?.myTeam.find(x => x.cell === cell); if (!p) return;
   const me = cs().myTeam.find(x => x.me), pos = x => x?.position.toUpperCase();
-  const face = (kind, x) => `<i>${kind === 'order' ? x?.order || '?' : POS[pos(x)] ? roleImg(pos(x), true) : '?'}</i>`;
-  const opt = (kind, w, label) => w?.state === 'AVAILABLE' ? [{ label, html: `<span class="trade">${face(kind, me)}${arrows}${face(kind, p)}</span>`, run: () => act('swap', { kind, id: w.id, act: 'request' }) }] : [];
+  const face = (kind, x) => `<i>${kind === 'champ' ? champImg(x?.champion) : kind === 'order' ? x?.order || '?' : POS[pos(x)] ? roleImg(pos(x), true) : '?'}</i>`;
+  const opt = (kind, w, label) => w?.state === 'AVAILABLE' ? [{ label, wide: kind === 'champ', html: `<span class="trade">${face(kind, me)}${arrows}${face(kind, p)}</span>`, run: () => act('swap', { kind, id: w.id, act: 'request' }) }] : [];
   sheet(by.champ[p.champion || p.intent]?.name || POS[p.position.toUpperCase()] || 'Takım arkadaşın', '', [
-    ...opt('order', p.swapOrder, 'Sıra iste'), ...opt('role', p.swapRole, 'Rol iste')]);
+    ...opt('champ', p.swapChamp, 'Şampiyon takası iste'), ...opt('order', p.swapOrder, 'Sıra iste'), ...opt('role', p.swapRole, 'Rol iste')]);
 }
 function lockFx(id, ban) {
   document.getElementById('pickfx')?.remove();
@@ -230,8 +230,7 @@ document.addEventListener('error', e => { if (e.target.nodeName === 'IMG') e.tar
 
 const ICON = {
   play: '<path d="M7 4.5v15l12-7.5z"/>', champs: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>',
-  runes: '<path d="M12 3l7 9-7 9-7-9z"/><path d="M12 8.500l2.700 3.500-2.700 3.500L9.300 12z"/>', skins: '<path d="M8 4l4 2.500L16 4l5 4-2.500 3.500L17 10.500V20H7v-9.500l-1.500 1L3 8z"/>',
-  spells: '<path d="M13 3L5 13.500h6L10.500 21 19 10h-6z"/>'
+  runes: '<path d="M12 3l7 9-7 9-7-9z"/><path d="M12 8.500l2.700 3.500-2.700 3.500L9.300 12z"/>', skins: '<path d="M8 4l4 2.500L16 4l5 4-2.500 3.500L17 10.500V20H7v-9.500l-1.500 1L3 8z"/>'
 };
 const COLOR = { 8000: '#e0bd78', 8100: '#ee5a5a', 8200: '#9fa8ff', 8300: '#4fc3d6', 8400: '#8fd67c' };
 let lastTab = '';
@@ -240,11 +239,13 @@ const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt=
 function render() {
   const c = cs();
   const usable = online && !needPair;
-  const tabs = c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm'], ['spells', 'Büyüler']] : [['play', 'Oyna'], ['runes', 'Rünler']];
+  const gaming = !c && S.connected && ['GameStart', 'InProgress'].includes(S.phase); // oyunda yalnızca süre
+  const tabs = gaming ? [['play', 'Oyna']] : c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm']] : [['play', 'Oyna'], ['runes', 'Rünler']];
   if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
   const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
-  put($('tabs'), usable ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
-  for (const k of ['play', 'champs', 'runes', 'skins', 'spells']) $(k).hidden = k !== shown;
+  $('head').hidden = usable && gaming;
+  put($('tabs'), usable && !gaming ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
+  for (const k of ['play', 'champs', 'runes', 'skins']) $(k).hidden = k !== shown;
   const inPlay = usable && shown === 'play' && S.connected, game = inPlay && ['GameStart', 'InProgress'].includes(S.phase);
   $('bg').className = game ? 'game' : '';
   backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
@@ -255,7 +256,6 @@ function render() {
   if (shown === 'champs') renderChamps(c);
   if (shown === 'runes') renderRunes(c);
   if (shown === 'skins') renderSkins(c);
-  if (shown === 'spells') renderSpells(c);
   if (shown !== lastTab) {
     const el = $(shown), old = tabs.findIndex(t => t[0] === lastTab);
     el.style.setProperty('--dir', old > at ? -1 : 1);
@@ -266,9 +266,9 @@ function render() {
 }
 
 function inGame() {
-  const g = S.game || {}, name = by.champ[g.champion]?.name, queue = g.queueId === 3140 ? 'Antrenman modu' : D?.queues.find(q => q.id === g.queueId)?.description;
+  const g = S.game || {};
   return `<div class="ingame" data-k="game"><div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
-    <h1>${esc(name || 'Oyundasın')}</h1><p>${g.loading ? 'Oyun yükleniyor' : name ? 'Oyundasın' : ''}${queue ? (g.loading || name ? ' · ' : '') + esc(queue) : ''}</p></div>`;
+    ${g.startedAt ? '' : `<p>${g.loading ? 'Oyun yükleniyor' : 'Oyundasın'}</p>`}</div>`;
 }
 
 /** Bütün ekranın arkasındaki görsel; boşsa sade zemin. */
@@ -304,7 +304,7 @@ function renderHead(c, usable) {
   const [text, cls] = headline(c);
   h.className = 'live ' + cls;
   const art = choice(c) || c.champion;
-  const banRow = b => `<div class="bans">${[...Array(Math.max(b.length, c.phase === 'PLANNING' || !c.hasBans ? 0 : 5))].map((_, i) => `<div class="ban">${b[i] ? champImg(b[i]) : ''}</div>`).join('')}</div>`;
+  const banRow = b => `<div class="bans">${[...Array(Math.max(b.length, c.phase === 'PLANNING' || !c.hasBans ? 0 : 5))].map((_, i) => `<div class="x">${b[i] ? champImg(b[i]) : ''}</div>`).join('')}</div>`;
   const team = (t, b, k) => `<div class="side ${k}">${banRow(b)}<div class="team">${t.map(p => `<div class="slot${p.me ? ' me' : ''}${p.turn ? ' turn' : ''}${!p.champion && p.intent ? ' hint' : ''}">${p.champion || p.intent ? champImg(p.champion || p.intent) : ''}</div>`).join('')}</div></div>`;
   const alone = c.myTeam.length < 2 && !c.theirTeam.length; // antrenman
   document.querySelector('.searchbar [data-board]').hidden = alone;
@@ -440,9 +440,9 @@ const go = fn => document.startViewTransition && !calm.matches && !document.hidd
 // ---------- şampiyon ----------
 let board = false; // iki takımın tablosu açık mı
 function teamBoard(c) {
-  const col = (title, t, b, k) => `<div class="col ${k}"><h2>${title}</h2>${b.length ? `<div class="bans">${b.map(id => `<div class="ban">${champImg(id)}</div>`).join('')}</div>` : ''}${t.map(p => {
+  const col = (title, t, b, k) => `<div class="col ${k}"><h2>${title}</h2>${b.length ? `<div class="bans">${b.map(id => `<div class="x">${champImg(id)}</div>`).join('')}</div>` : ''}${t.map(p => {
     const id = p.champion || p.intent, role = p.position.toUpperCase();
-    const free = !p.me && [p.swapOrder, p.swapRole].some(w => w?.state === 'AVAILABLE'), tag = free ? 'button' : 'div';
+    const free = !p.me && [p.swapOrder, p.swapRole, p.swapChamp].some(w => w?.state === 'AVAILABLE'), tag = free ? 'button' : 'div';
     return `<${tag} ${free ? `data-mate="${p.cell}"` : ''} class="pl ${p.me ? 'me' : ''} ${p.turn ? 'turn' : ''} ${!p.champion ? 'hint' : ''}"><div class="face">${id ? champImg(id) : ''}${p.order ? `<em>${p.order}</em>` : ''}${POS[role] ? `<i>${roleImg(role)}</i>` : ''}</div><div class="info">${id ? `<b>${esc(by.champ[id]?.name)}</b>` : ''}${free ? `<span class="sw">${arrows}Değiş</span>` : ''}</div></${tag}>`;
   }).join('')}</div>`;
   const hide = !c.theirTeam.length || c.bench && !c.theirTeam.some(p => p.champion); // ARAM'da rakip gizli
@@ -467,7 +467,7 @@ function renderChamps(c) {
   }
   const pool = new Set((ban ? c.bannable : c.pickable) || []);
   const bans = new Set(c.bans);
-  const taken = new Set(ban ? [] : c.myTeam.concat(c.theirTeam).filter(p => !p.me).map(p => p.champion).filter(Boolean));
+  const taken = new Set(ban ? c.noBan || [] : c.myTeam.concat(c.theirTeam).filter(p => !p.me).map(p => p.champion).filter(Boolean));
   const q = norm($('q').value), sel = choice(c);
   const list = D.champions.filter(x => pool.has(x.id) || (!ban && (bans.has(x.id) || taken.has(x.id)) && q)).filter(x => !q || x.key.split(' ').some(k => k.includes(q)));
   put($('grid'), list.map((x, i) => `<button class="champ ${x.id === sel ? 'on' : ''}" data-k="c${x.id}" style="--i:${Math.min(i, 30)}" data-champ="${x.id}" ${bans.has(x.id) || taken.has(x.id) ? 'disabled' : ''}><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('')
@@ -579,9 +579,9 @@ async function applyRunes(overwrite) {
 function renderSkins(c) {
   const el = $('skins');
   if (!c?.champion) return put(el, empty('Önce şampiyonunu kilitle', ''));
-  if (!c.skins) return put(el, empty('Kostümler yükleniyor', ''));
+  if (!c.skins) return put(el, spellCorner(c) + empty('Kostümler yükleniyor', ''));
   const owned = c.skins.filter(s => s.unlocked || s.chromas.some(x => x.unlocked));
-  put(el, `<div class="skins">${owned.map(s => {
+  put(el, `${spellCorner(c)}<div class="skins">${owned.map(s => {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
     return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}</span></button>
       ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk', s.chromaPreviewPath, c.champion) : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name, x.chromaPreviewPath, c.champion)).join('')}</div>` : ''}</div>`;
@@ -607,19 +607,20 @@ function fitLook() {
 }
 
 // ---------- büyü ----------
-function renderSpells(c) {
-  if (!c || !D) return;
+/** Kostümün köşesinde iki küçük büyü; dokununca yanında küçük bir seçim açılır. */
+function spellCorner(c) {
+  if (!D) return '';
   const mode = D.queues.find(q => q.id === c.queueId)?.gameMode || 'CLASSIC';
-  const list = D.spells.filter(s => (s.gameModes || []).includes(mode));
-  put($('spells'), `<div class="spellpair">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellSlot ? 'on' : ''}"><img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt=""><b>${i ? 'F' : 'D'}</b></button>`).join('')}</div>
-    <div class="grid">${list.map(s => `<button class="champ ${c.spells.includes(s.id) ? 'on' : ''}" data-spell="${s.id}"><span class="pic"><img src="${img(s.iconPath)}" alt="${esc(s.name)}"></span></button>`).join('')}</div>`);
+  const pic = id => `<img data-k="${id}" src="${img(by.spell[id]?.iconPath)}" alt="${esc(by.spell[id]?.name)}">`;
+  return `<div class="spellcorner" data-k="spells"><div class="two">${c.spells.map((id, i) => `<button data-slot="${i}" class="${i === spellOpen ? 'on' : ''}">${pic(id)}</button>`).join('')}</div>
+    ${spellOpen < 0 ? '' : `<div class="pop">${D.spells.filter(s => (s.gameModes || []).includes(mode)).map(s => `<button data-spell="${s.id}" class="${c.spells[spellOpen] === s.id ? 'on' : ''}">${pic(s.id)}</button>`).join('')}</div>`}</div>`;
 }
 
 // ---------- alt pencere ----------
 function sheet(title, text, options, html = '') {
   sheetActions = options;
   $('sheet').innerHTML = `<div class="sheet"><h1>${esc(title)}</h1>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
-    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' : o.red ? 'big red' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
+    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' + (o.wide ? ' wide' : '') : o.red ? 'big red' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
   $('sheet').hidden = false;
 }
 const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };
@@ -651,6 +652,7 @@ document.body.addEventListener('input', async e => {
 // ---------- dokunuşlar ----------
 $('q').addEventListener('input', render);
 document.body.addEventListener('click', async e => {
+  if (spellOpen >= 0 && !e.target.closest('.spellcorner')) { spellOpen = -1; render(); }
   const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#sheet')) return;
   const d = b.dataset, c = cs();
   if (d.tab) { tab = d.tab; document.querySelector('main').scrollTop = 0; return render(); }
@@ -687,11 +689,11 @@ document.body.addEventListener('click', async e => {
     }
     return act('skin', { id: +d.skin });
   }
-  if (d.slot) { spellSlot = +d.slot; return render(); }
+  if (d.slot) { spellOpen = spellOpen === +d.slot ? -1 : +d.slot; return render(); }
   if (d.spell && c) {
-    const s = c.spells.slice(), id = +d.spell, other = 1 - spellSlot;
-    if (s[other] === id) s[other] = s[spellSlot]; // aynı büyüyse yer değiştir
-    s[spellSlot] = id;
+    const s = c.spells.slice(), id = +d.spell, at = spellOpen, other = 1 - at;
+    if (s[other] === id) s[other] = s[at]; // aynı büyüyse yer değiştir
+    s[at] = id; spellOpen = -1; render();
     return act('spells', { spell1: s[0], spell2: s[1] });
   }
   if (d.p) return runeTap(b);

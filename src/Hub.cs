@@ -267,7 +267,7 @@ public sealed class Hub(Store store)
         else { _skinsFor = 0; _skins = null; }
 
         if (phase is "GameStart" or "InProgress" or "Reconnect") st["game"] = await BuildGame(lcu);
-        else if (phase != "ChampSelect") { _game = null; _startedAt = 0; _gameSeen = 0; }
+        else if (phase != "ChampSelect") { _game = null; _startedAt = 0; _gameSeen = 0; _skinAsked = false; }
 
         if (await lcu.TryGet("/lol-perks/v1/pages") is JsonArray pages)
             st["pages"] = Pick(pages, "id", "name", "current", "isEditable", "isValid", "primaryStyleId", "subStyleId", "selectedPerkIds");
@@ -278,6 +278,7 @@ public sealed class Hub(Store store)
 
     JsonObject? _game;                 // seçim ekranından hatırlanan şampiyon
     long _startedAt, _gameSeen, _clockAsked;
+    bool _skinAsked;
     static readonly HttpClient Live = new(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true, UseProxy = false })
     {
         // Riot'un oyun içi resmi yerel API'si; yalnızca bu bilgisayardan erişilir.
@@ -304,6 +305,7 @@ public sealed class Hub(Store store)
                 var time = Num(JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/gamestats")), "gameTime");
                 var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(time * 1000);
                 if (time > 0 && Math.Abs(start - _startedAt) > 1500) _startedAt = start;
+                if (time > 0 && !_skinAsked) { await RealSkin(lcu); _skinAsked = true; }
             }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { } // oyun daha yükleniyor
         }
@@ -311,6 +313,19 @@ public sealed class Hub(Store store)
         g["startedAt"] = _startedAt;
         g["loading"] = _startedAt == 0 && now - _gameSeen < 360_000;
         return g;
+    }
+
+    /// <summary>Oyuna gerçekten girilen kostümün görseli; seçim ekranında görülenden farklı olabilir.</summary>
+    async Task RealSkin(Lcu lcu)
+    {
+        int champ = I(_game, "champion"); if (champ == 0) return;
+        var name = JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/activeplayername"))?.ToString();
+        var me = (JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/playerlist")) as JsonArray ?? []).FirstOrDefault(p => S(p, "riotId") == name || S(p, "summonerName") == name);
+        if (string.IsNullOrEmpty(name) || me is null) return;
+        int id = champ * 1000 + I(me, "skinID");
+        var skins = (await lcu.TryGet($"/lol-game-data/assets/v1/champions/{champ}.json"))?["skins"] as JsonArray;
+        var skin = skins?.FirstOrDefault(k => I(k, "id") == id || (k?["chromas"] as JsonArray ?? []).Any(c => I(c, "id") == id));
+        if (S(skin, "splashPath") is { Length: > 0 } art) _game!["art"] = art;
     }
 
     public static IEnumerable<JsonNode> Actions(JsonNode session) =>
@@ -345,6 +360,7 @@ public sealed class Hub(Store store)
         bool Done(int c) => picks.Any(a => I(a, "actorCellId") == c && B(a, "completed"));
         var waiting = groups.Where(g => g.Any(a => !B(a, "completed"))).ToList();
         bool next = waiting.Count > 1 && waiting[0].Any(a => B(a, "isInProgress")) && waiting[1].Any(a => I(a, "actorCellId") == cell);
+        bool allPicked = picks.All(a => B(a, "completed")); // şampiyon takası ancak herkes seçince anlamlı
         JsonObject? Swap(string key, int c) => (s[key] as JsonArray ?? []).FirstOrDefault(w => I(w, "cellId") == c) is { } w ? Copy(w, "id", "state") : null;
 
         JsonArray Team(string key) => new((s[key] as JsonArray ?? []).Select(p => (JsonNode)new JsonObject
@@ -358,6 +374,7 @@ public sealed class Hub(Store store)
             ["done"] = Done(I(p, "cellId")),
             ["swapOrder"] = key == "myTeam" ? Swap("pickOrderSwaps", I(p, "cellId")) : null,
             ["swapRole"] = key == "myTeam" ? Swap("positionSwaps", I(p, "cellId")) : null,
+            ["swapChamp"] = key == "myTeam" && allPicked && I(p, "championId") > 0 ? Swap(s["trades"] is null ? "championSwaps" : "trades", I(p, "cellId")) : null,
             ["turn"] = turns.Contains(I(p, "cellId"))
         }).ToArray());
 
@@ -420,11 +437,25 @@ public sealed class Hub(Store store)
             ["hasBans"] = Actions(s).Any(a => S(a, "type") == "ban"),
             ["bans"] = new JsonArray(bans.Select(b => (JsonNode)b).ToArray()),
             ["pickable"] = (await lcu.TryGet("/lol-champ-select/v1/pickable-champion-ids"))?.DeepClone(),
-            ["bannable"] = mode == "ban" ? (await lcu.TryGet("/lol-champ-select/v1/bannable-champion-ids"))?.DeepClone() : null,
+            ["bannable"] = mode == "ban" ? await Bannable(lcu) : null,
+            ["noBan"] = mode == "ban" && B(s, "disallowBanningTeammateHoveredChampions")
+                ? new JsonArray((s["myTeam"] as JsonArray ?? []).Where(p => I(p, "cellId") != cell && I(p, "championPickIntent") > 0).Select(p => (JsonNode)I(p, "championPickIntent")).ToArray()) : null,
             ["bench"] = B(s, "benchEnabled") ? new JsonArray((s["benchChampions"] as JsonArray ?? []).Select(b => (JsonNode)I(b, "championId")).ToArray()) : null,
             ["rerolls"] = B(s, "allowRerolling") ? I(s, "rerollsRemaining") : 0,
             ["skins"] = _skins?.DeepClone()
         };
+    }
+
+    /// <summary>LoL "hepsi yasaklanabilir" demek için [-1] gönderiyor.</summary>
+    async Task<JsonArray> Bannable(Lcu lcu)
+    {
+        var ids = (await lcu.TryGet("/lol-champ-select/v1/bannable-champion-ids") as JsonArray ?? []).Select(x => (int)Num(new JsonObject { ["v"] = x?.DeepClone() }, "v")).ToList();
+        if (ids.Count == 0 || ids.Contains(-1))
+        {
+            var off = (await lcu.TryGet("/lol-champ-select/v1/disabled-champion-ids") as JsonArray ?? []).Select(x => x?.ToString()).ToHashSet();
+            ids = (_static?["champions"] as JsonArray ?? []).Select(c => I(c, "id")).Where(i => i is > 0 and < 3000 && !off.Contains(i.ToString())).ToList();
+        }
+        return new JsonArray(ids.Select(i => (JsonNode)i).ToArray());
     }
 
     static double Num(JsonNode? n, string key) => n?[key] is JsonValue v && v.TryGetValue(out double d) ? d : 0;
@@ -565,7 +596,7 @@ public sealed class Hub(Store store)
                 case "spells": await Selection(lcu, new JsonObject { ["spell1Id"] = I(a, "spell1"), ["spell2Id"] = I(a, "spell2") }); return null;
                 case "bench": await lcu.Send(HttpMethod.Post, $"/lol-champ-select/v1/session/bench/swap/{I(a, "id")}"); return null;
                 case "swap":
-                    var list = S(a, "kind") switch { "order" => "pick-order-swaps", "role" => "position-swaps", _ => throw new FormatException() };
+                    var list = S(a, "kind") switch { "order" => "pick-order-swaps", "role" => "position-swaps", "champ" => "champion-swaps", _ => throw new FormatException() };
                     var act = S(a, "act") is "request" or "accept" or "decline" or "cancel" ? S(a, "act") : throw new FormatException();
                     await lcu.Send(HttpMethod.Post, $"/lol-champ-select/v1/session/{list}/{I(a, "id")}/{act}"); return null;
                 case "reroll": await lcu.Send(HttpMethod.Post, "/lol-champ-select/v1/session/my-selection/reroll"); return null;

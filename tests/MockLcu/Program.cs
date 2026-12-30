@@ -74,13 +74,14 @@ app.Run(async c =>
         {
             case "ready": phase = "ReadyCheck"; ready = new JsonObject { ["state"] = "InProgress", ["playerResponse"] = "None", ["timer"] = 1.0 }; break;
             case "planning": phase = "ChampSelect"; session = Session("PLANNING"); break;
-            case "ban": session["timer"] = Timer("BAN_PICK", 27000); break;
+            case "ban": session["disallowBanningTeammateHoveredChampions"] = true; session["timer"] = Timer("BAN_PICK", 27000); break;
             case "pick":
                 foreach (var a in Acts().Where(a => (string)a["type"] == "ban")) { a["completed"] = true; a["isInProgress"] = false; if ((int)a["championId"] == 0) a["championId"] = 20 + (int)a["id"]; }
                 var pk = Acts().First(a => (int)a["id"] == 12); pk["isInProgress"] = true; Finish(0, 86); Finish(5, 157); Finish(6, 22); session["timer"] = Timer("BAN_PICK", 27000); break;
             case "open": Acts().First(a => (int)a["id"] == 10)["isInProgress"] = true; session["timer"] = Timer("BAN_PICK", 27000); foreach (var a in Acts().Where(a => (string)a["type"] == "ban")) { a["completed"] = true; a["isInProgress"] = false; if ((int)a["championId"] == 0) a["championId"] = 20 + (int)a["id"]; } break;
             case "enemy": Finish(0, 86); foreach (var i in new[] { 15, 16 }) Acts().First(a => (int)a["id"] == i)["isInProgress"] = true; break;
-            case "rest": Finish(1, 64); Finish(7, 99); Finish(8, 11); Finish(3, 51); Finish(4, 412); Finish(9, 122); break;
+            case "rest": Finish(1, 64); Finish(7, 99); Finish(8, 11); Finish(3, 51); Finish(4, 412); Finish(9, 122); session["trades"] = JsonNode.Parse("[{\"id\":51,\"cellId\":1,\"state\":\"AVAILABLE\"},{\"id\":54,\"cellId\":4,\"state\":\"AVAILABLE\"}]"); break;
+            case "askchamp": session["trades"][1]["state"] = "RECEIVED"; break;
             case "ask": session["pickOrderSwaps"][1]["state"] = "RECEIVED"; break;
             case "full": canAdd = false; pages = new JsonArray(pages.Where(x => !((string)x["name"]).StartsWith("LoT ")).Select(x => x.DeepClone()).ToArray()); break;
             case "stuck": stuck = !stuck; break;
@@ -94,6 +95,8 @@ app.Run(async c =>
         }
         await c.Response.WriteAsync(string.Join("\n", log)); return;
     }
+    if (p == "/liveclientdata/activeplayername") { await c.Response.WriteAsync("\"Ben#TR1\""); return; }
+    if (p == "/liveclientdata/playerlist") { await c.Response.WriteAsync("[{\"riotId\":\"Biri#TR1\",\"skinID\":1},{\"riotId\":\"Ben#TR1\",\"skinID\":30}]"); return; }
     if (p == "/liveclientdata/gamestats") { if (started == default) { c.Response.StatusCode = 404; return; } await c.Response.WriteAsync($"{{\"gameTime\":{(DateTime.UtcNow - started).TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"); return; }
     if (c.Request.Headers.Authorization != basic) { c.Response.StatusCode = 401; return; }
     if (c.WebSockets.IsWebSocketRequest)
@@ -167,8 +170,10 @@ app.Run(async c =>
             case "POST /lol-matchmaking/v1/ready-check/accept": ready["playerResponse"] = "Accepted"; code = 204; break;
             case "POST /lol-matchmaking/v1/ready-check/decline": ready["playerResponse"] = "Declined"; code = 204; break;
             case "GET /lol-champ-select/v1/session": if (session is null) Fail(404, "No active delegate"); else res = session; break;
-            case "GET /lol-champ-select/v1/pickable-champion-ids":
-            case "GET /lol-champ-select/v1/bannable-champion-ids": res = new JsonArray(champs.AsArray().Select(x => (int)x["id"]).Where(i => i > 0 && i < 3000).Select(i => (JsonNode)i).ToArray()); break;
+            case "GET /lol-champ-select/v1/pickable-champion-ids": res = new JsonArray(champs.AsArray().Select(x => (int)x["id"]).Where(i => i > 0 && i < 3000).Select(i => (JsonNode)i).ToArray()); break;
+            case "GET /lol-game-data/assets/v1/champions/103.json": res = JsonNode.Parse("{\"skins\":[{\"id\":103000,\"splashPath\":\"/yanlis.jpg\"},{\"id\":103027,\"splashPath\":\"/lol-game-data/assets/v1/champion-splashes/103/103027.jpg\",\"chromas\":[{\"id\":103030}]}]}"); break;
+            case "GET /lol-champ-select/v1/disabled-champion-ids": res = new JsonArray(266); break;
+            case "GET /lol-champ-select/v1/bannable-champion-ids": res = new JsonArray(-1); break; // gerçek istemci "hepsi" için böyle diyor
             case "GET /lol-champ-select/v1/skin-carousel-skins":
                 int cur = (int)Me()["championId"];
                 res = cur != 103 ? new JsonArray() : new JsonArray(ahri["skins"].AsArray().Select((k, i) => (JsonNode)new JsonObject
@@ -189,7 +194,7 @@ app.Run(async c =>
                 var s = p.Split('/');
                 if (p.Contains("-swaps/") && m == "POST")
                 {
-                    var w = session[p.Contains("pick-order") ? "pickOrderSwaps" : "positionSwaps"].AsArray().First(x => (int)x["id"] == int.Parse(s[5]));
+                    var w = session[p.Contains("champion-swaps") ? "trades" : p.Contains("pick-order") ? "pickOrderSwaps" : "positionSwaps"].AsArray().First(x => (int)x["id"] == int.Parse(s[5]));
                     var want = s[6] is "request" ? "AVAILABLE" : s[6] is "cancel" ? "SENT" : "RECEIVED";
                     if ((string)w["state"] != want) { Fail(500, "bad swap state"); break; }
                     w["state"] = s[6] == "request" ? "SENT" : "AVAILABLE"; code = 204;
