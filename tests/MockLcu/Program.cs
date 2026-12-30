@@ -133,7 +133,7 @@ app.Run(async c =>
                 phase = "Lobby";
                 if (body["customGameLobby"] is { } custom)
                 {
-                    bool tr = (int?)body["queueId"] == 3140; if (!tr && (int?)body["queueId"] != 3110 || (string)custom["configuration"]["gameMode"] != (tr ? "PRACTICETOOL" : "CLASSIC") || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
+                    bool tr = (int?)body["queueId"] == 3140; if (((string)custom["lobbyName"]).Contains("oyun ")) { Fail(437, "INVALID_LOBBY_NAME"); break; } if (!tr && (int?)body["queueId"] != 3110 || (string)custom["configuration"]["gameMode"] != (tr ? "PRACTICETOOL" : "CLASSIC") || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
                     lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["invitations"] = new JsonArray(), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true, ["allowedInviteOthers"] = true, ["firstPositionPreference"] = "TOP", ["secondPositionPreference"] = "JUNGLE" }, ["gameConfig"] = new JsonObject { ["queueId"] = tr ? 3140 : 3110, ["isCustom"] = true, ["gameMode"] = tr ? "PRACTICETOOL" : "CLASSIC", ["showPositionSelector"] = !tr, ["maxTeamSize"] = 5, ["maxLobbySize"] = 14, ["customTeam100"] = Members(1), ["customTeam200"] = new JsonArray() } };
                     res = lobby; break;
                 }

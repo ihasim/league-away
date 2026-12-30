@@ -615,7 +615,7 @@ public sealed class Hub(Store store)
                         ["isCustom"] = true,
                         ["customGameLobby"] = new JsonObject
                         {
-                            ["lobbyName"] = (train ? "Antrenman " : "Özel oyun ") + Random.Shared.Next(100000, 999999), // adlar sunucuda benzersiz olmalı
+                            ["lobbyName"] = (train ? "Antrenman " : "Oyun ") + Random.Shared.Next(100000, 999999), // LoL "Özel oyun 123456" adını reddediyor; adlar sunucuda benzersiz olmalı
                             ["lobbyPassword"] = train ? "" : Random.Shared.Next(100000, 999999).ToString(), // yabancı girmesin; davet edilen parola girmez
                             ["configuration"] = new JsonObject
                             {
