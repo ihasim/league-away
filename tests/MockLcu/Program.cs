@@ -126,8 +126,8 @@ app.Run(async c =>
                 phase = "Lobby";
                 if (body["customGameLobby"] is { } custom)
                 {
-                    if ((string)custom["configuration"]["gameMode"] != "PRACTICETOOL" || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
-                    lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true }, ["gameConfig"] = new JsonObject { ["queueId"] = -1, ["isCustom"] = true, ["gameMode"] = "PRACTICETOOL", ["showPositionSelector"] = false, ["maxLobbySize"] = 10 } };
+                    if ((int?)body["queueId"] != 3140 || (string)custom["configuration"]["gameMode"] != "PRACTICETOOL" || (int)custom["configuration"]["mapId"] != 11) { Fail(400, "INVALID_LOBBY"); break; }
+                    lobby = new JsonObject { ["canStartActivity"] = true, ["members"] = Members(1), ["localMember"] = new JsonObject { ["puuid"] = "p0", ["isLeader"] = true }, ["gameConfig"] = new JsonObject { ["queueId"] = 3140, ["isCustom"] = true, ["gameMode"] = "PRACTICETOOL", ["showPositionSelector"] = false, ["maxLobbySize"] = 10 } };
                     res = lobby; break;
                 }
                 int q = (int)body["queueId"];

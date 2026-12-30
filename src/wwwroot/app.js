@@ -201,8 +201,8 @@ function toast(text, bad, icon) {
   const t = $('toast'); t.replaceChildren();
   if (icon) { const i = new Image(); i.src = icon; i.alt = ''; t.append(i); }
   const s = document.createElement('span'); s.textContent = text; t.append(s);
-  t.className = 'show' + (bad ? ' bad' : '');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', bad ? 4000 : icon ? 2800 : 1800);
+  t.className = 'show' + (bad ? ' bad' : icon ? ' small' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), bad ? 4000 : icon ? 1400 : 1800);
 }
 // ---------- çizim ----------
 const cache = new WeakMap();
@@ -266,7 +266,7 @@ function render() {
 }
 
 function inGame() {
-  const g = S.game || {}, name = by.champ[g.champion]?.name, queue = D?.queues.find(q => q.id === g.queueId)?.description;
+  const g = S.game || {}, name = by.champ[g.champion]?.name, queue = g.queueId === 3140 ? 'Antrenman modu' : D?.queues.find(q => q.id === g.queueId)?.description;
   return `<div class="ingame" data-k="game"><div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
     <h1>${esc(name || 'Oyundasın')}</h1><p>${g.loading ? 'Oyun yükleniyor' : name ? 'Oyundasın' : ''}${queue ? (g.loading || name ? ' · ' : '') + esc(queue) : ''}</p></div>`;
 }

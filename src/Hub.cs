@@ -487,6 +487,7 @@ public sealed class Hub(Store store)
                 case "practice":
                     await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject
                     {
+                        ["queueId"] = 3140, // LoL'ün antrenman sırası; bu olmadan INVALID_LOBBY dönüyor
                         ["isCustom"] = true,
                         ["customGameLobby"] = new JsonObject
                         {
@@ -495,7 +496,7 @@ public sealed class Hub(Store store)
                             ["configuration"] = new JsonObject
                             {
                                 ["gameMode"] = "PRACTICETOOL", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
-                                ["mutators"] = new JsonObject { ["id"] = 1 }, ["spectatorPolicy"] = "AllAllowed", ["teamSize"] = 5
+                                ["mutators"] = new JsonObject { ["id"] = 3140 }, ["spectatorPolicy"] = "NotAllowed", ["teamSize"] = 5
                             }
                         }
                     });
