@@ -100,8 +100,9 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
         job = Task { @MainActor in
             var refused = false
             for round in 0..<4 where !refused {
-                let direct = round == 0 ? await isPc(host, 2.5) : false
-                for h in direct ? [host] : await scan() {
+                var hosts: [String] = []
+                if round == 0, await isPc(host, 2.5) { hosts = [host] } else { hosts = await scan() }
+                for h in hosts {
                     let r = await request(h, "/api/pair", ["token": token], 4)
                     if Task.isCancelled { return }
                     if r.code == 204 { return open(h, token) }
