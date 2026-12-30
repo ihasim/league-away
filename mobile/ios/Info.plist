@@ -7,8 +7,8 @@
 <key>CFBundleExecutable</key><string>LoLOnToilet</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundleDevelopmentRegion</key><string>tr</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>MinimumOSVersion</key><string>15.0</string>
@@ -18,5 +18,6 @@
 <key>UILaunchScreen</key><dict/>
 <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
 <key>NSLocalNetworkUsageDescription</key><string>Aynı Wi-Fi’daki bilgisayarını bulup LoL’ü oradan yönetmek için gerekiyor.</string>
+<key>NSCameraUsageDescription</key><string>Bilgisayar ekranındaki QR kodunu okumak için.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict></plist>

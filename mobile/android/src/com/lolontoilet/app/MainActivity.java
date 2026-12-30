@@ -1,12 +1,15 @@
 package com.lolontoilet.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
@@ -29,12 +32,16 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /** Bilgisayarı ağda bulur, kodla eşleşir ve arayüzünü tam ekran açar. */
 public class MainActivity extends Activity {
     static final String CONNECT = "file:///android_asset/connect.html";
     static final int PORT = 8777;
+    /** Bilgisayardaki QR: http://adres:port/#anahtar */
+    static final Pattern LINK = Pattern.compile("http://(\\d{1,3}(?:\\.\\d{1,3}){3}:\\d{2,5})/#([0-9a-zA-Z]{8,64})");
 
     WebView web;
     SharedPreferences prefs;
@@ -42,6 +49,7 @@ public class MainActivity extends Activity {
     volatile int job;                 // yeni istek gelince eskisinin sonucu yok sayılır
     volatile String allowed = "";     // açılmasına izin verilen tek adres
     boolean skipSaved;
+    Scanner scanner;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -67,7 +75,9 @@ public class MainActivity extends Activity {
         web.loadUrl(CONNECT);
     }
 
-    @Override public void onBackPressed() { moveTaskToBack(true); }
+    @Override public void onBackPressed() { if (scanner != null) scanner.finish(null); else moveTaskToBack(true); }
+
+    @Override protected void onPause() { super.onPause(); if (scanner != null) scanner.finish(null); }
 
     @Override protected void onDestroy() { job++; worker.shutdownNow(); web.destroy(); super.onDestroy(); }
 
@@ -80,6 +90,7 @@ public class MainActivity extends Activity {
                     switch (cmd) {
                         case "ready": if (skipSaved || prefs.getString("token", "").isEmpty()) event("code", false); else resume(); break;
                         case "code": withCode(m.optString("code"), m.optString("host")); break;
+                        case "scan": scan(true); break;
                         case "start": showConnect(false); break;
                         case "reset": prefs.edit().remove("token").apply(); showConnect(true); break;
                         case "buzz": buzz(m.optBoolean("strong")); break;
@@ -87,6 +98,29 @@ public class MainActivity extends Activity {
                 });
             } catch (org.json.JSONException ignored) { }
         }
+    }
+
+    void scan(boolean ask) {
+        if (scanner != null) return;
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            if (ask) requestPermissions(new String[]{Manifest.permission.CAMERA}, 1); else event("nocamera", false);
+            return;
+        }
+        scanner = new Scanner(this, text -> {
+            Scanner old = scanner; scanner = null;
+            web.post(() -> ((ViewGroup) old.getParent()).removeView(old));
+            if ("".equals(text)) event("nocamera", false);
+            Matcher m = text == null ? null : LINK.matcher(text);
+            if (m == null || !m.matches()) return;
+            buzz(false);
+            prefs.edit().putString("host", m.group(1)).putString("token", m.group(2)).apply();
+            resume();
+        });
+        addContentView(scanner, new ViewGroup.LayoutParams(-1, -1));
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == 1 && results.length > 0) scan(false);
     }
 
     void showConnect(boolean skip) { job++; skipSaved = skip; web.loadUrl(CONNECT); }
@@ -103,7 +137,7 @@ public class MainActivity extends Activity {
             boolean refused = false;
             for (int round = 0; round < 3 && id == job; round++) {
                 List<String> hosts = new ArrayList<>();
-                if (round == 0 && isPc(host, 2500)) hosts.add(host); else hosts.addAll(scan());
+                if (round == 0 && isPc(host, 2500)) hosts.add(host); else hosts.addAll(search());
                 for (String h : hosts) {
                     int code = request(h, "/api/pair", body, 4000).code;
                     if (code == 204) { open(id, h, token); return; }
@@ -111,6 +145,7 @@ public class MainActivity extends Activity {
                 }
                 if (refused) break;
             }
+            if (refused) prefs.edit().remove("token").apply();
             finish(id, refused ? "code" : "notfound");
         });
     }
@@ -122,7 +157,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             List<String> hosts = new ArrayList<>();
             if (!manual.isEmpty()) { String h = manual.contains(":") ? manual : manual + ":" + PORT; if (h.matches("[0-9.]+:\\d+") && isPc(h, 3000)) hosts.add(h); }
-            else for (int round = 0; round < 3 && hosts.isEmpty() && id == job; round++) hosts.addAll(scan());
+            else for (int round = 0; round < 3 && hosts.isEmpty() && id == job; round++) hosts.addAll(search());
             boolean wrong = false;
             for (String h : hosts) {
                 Reply r = request(h, "/api/code", "{\"code\":\"" + code + "\"}", 6000);
@@ -169,7 +204,7 @@ public class MainActivity extends Activity {
     static boolean isPc(String host, int timeout) { return !host.isEmpty() && request(host, "/api/hello", null, timeout).text.contains("lol-on-toilet"); }
 
     /** Telefonun bulunduğu yerel ağdaki 254 adresi aynı anda yoklar. */
-    static List<String> scan() {
+    static List<String> search() {
         List<String> found = Collections.synchronizedList(new ArrayList<>());
         ExecutorService pool = Executors.newFixedThreadPool(64);
         try {

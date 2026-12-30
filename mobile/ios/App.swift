@@ -1,4 +1,5 @@
 import AudioToolbox
+import AVFoundation
 import UIKit
 import WebKit
 
@@ -70,12 +71,28 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
             if let code = store.string(forKey: "testcode") { withCode(code, manual: "") } // yalnızca otomatik deneme (-testcode)
             else if skipSaved || (store.string(forKey: "token") ?? "").isEmpty { event("code") } else { resume() }
         case "code": withCode(m["code"] as? String ?? "", manual: m["host"] as? String ?? "")
+        case "scan": openScanner()
         case "start": showConnect(skip: false)
         case "reset": store.removeObject(forKey: "token"); showConnect(skip: true)
         case "buzz":
             if m["strong"] as? Bool == true { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         default: break
+        }
+    }
+
+    private func openScanner() {
+        AVCaptureDevice.requestAccess(for: .video) { ok in
+            DispatchQueue.main.async {
+                guard ok, let s = QrScanner(camera: AVCaptureDevice.default(for: .video)) else { return self.event("nocamera") }
+                s.modalPresentationStyle = .fullScreen
+                s.found = { host, token in
+                    self.store.set(host, forKey: "host"); self.store.set(token, forKey: "token")
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    self.resume()
+                }
+                self.present(s, animated: true)
+            }
         }
     }
 
@@ -110,6 +127,7 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
                 }
                 if Task.isCancelled { return }
             }
+            if refused { store.removeObject(forKey: "token") }
             event(refused ? "code" : "notfound")
         }
     }
@@ -194,5 +212,79 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
             if x == 10 || (x == 192 && y == 168) || (x == 172 && (16...31).contains(y)) { out.insert(parts.prefix(3).joined(separator: ".") + ".") }
         }
         return Array(out)
+    }
+}
+
+/// Tam ekran QR okuyucu. Görüntü yalnızca telefonda çözülür, hiçbir yere kaydedilmez.
+final class QrScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    var found: ((String, String) -> Void)?
+    private let capture = AVCaptureSession()
+    private let queue = DispatchQueue(label: "qr")
+    private var layer: AVCaptureVideoPreviewLayer!
+    private let shade = CAShapeLayer(), frameLine = CAShapeLayer()
+    private var done = false
+
+    init?(camera: AVCaptureDevice?) {
+        super.init(nibName: nil, bundle: nil)
+        guard let cam = camera, let input = try? AVCaptureDeviceInput(device: cam), capture.canAddInput(input) else { return nil }
+        capture.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard capture.canAddOutput(output) else { return nil }
+        capture.addOutput(output)
+        guard output.availableMetadataObjectTypes.contains(.qr) else { return nil }
+        output.metadataObjectTypes = [.qr]
+        output.setMetadataObjectsDelegate(self, queue: .main)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        layer = AVCaptureVideoPreviewLayer(session: capture)
+        layer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(layer)
+        shade.fillRule = .evenOdd
+        shade.fillColor = UIColor(red: 9 / 255, green: 14 / 255, blue: 23 / 255, alpha: 0.67).cgColor
+        frameLine.fillColor = nil; frameLine.lineWidth = 3
+        frameLine.strokeColor = UIColor(red: 226 / 255, green: 190 / 255, blue: 116 / 255, alpha: 1).cgColor
+        view.layer.addSublayer(shade); view.layer.addSublayer(frameLine)
+        let cancel = UIButton(type: .system, primaryAction: UIAction(title: "Vazgeç") { [weak self] _ in self?.dismiss(animated: true) })
+        cancel.titleLabel?.font = .systemFont(ofSize: 18, weight: .semibold)
+        cancel.tintColor = .white
+        cancel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(cancel)
+        NSLayoutConstraint.activate([
+            cancel.centerXAnchor.constraint(equalTo: view.centerXAnchor), cancel.heightAnchor.constraint(equalToConstant: 56), cancel.widthAnchor.constraint(equalToConstant: 160),
+            cancel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20)
+        ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layer.frame = view.bounds
+        let s = min(view.bounds.width, view.bounds.height) * 0.68
+        let box = UIBezierPath(roundedRect: CGRect(x: (view.bounds.width - s) / 2, y: (view.bounds.height - s) / 2, width: s, height: s), cornerRadius: 22)
+        let all = UIBezierPath(rect: view.bounds); all.append(box)
+        shade.path = all.cgPath; frameLine.path = box.cgPath
+    }
+
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); let c = capture; queue.async { c.startRunning() } }
+    override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); let c = capture; queue.async { c.stopRunning() } }
+
+    func metadataOutput(_ o: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from c: AVCaptureConnection) {
+        for case let q as AVMetadataMachineReadableCodeObject in objects {
+            guard !done, let link = q.stringValue, let (host, token) = Self.parse(link) else { continue }
+            done = true
+            dismiss(animated: true) { self.found?(host, token) }
+        }
+    }
+
+    /// Bilgisayardaki QR: http://adres:port/#anahtar
+    static func parse(_ link: String) -> (String, String)? {
+        guard link.range(of: #"^http://\d{1,3}(\.\d{1,3}){3}:\d{2,5}/#[0-9a-zA-Z]{8,64}$"#, options: .regularExpression) != nil,
+              let u = URLComponents(string: link), let h = u.host, let p = u.port, let t = u.fragment else { return nil }
+        return ("\(h):\(p)", t)
     }
 }
