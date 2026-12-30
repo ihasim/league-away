@@ -139,6 +139,13 @@ app.Run(async c =>
                 foreach (var k in new[] { "pickOrderSwaps", "positionSwaps", "theirTeam" }) session[k] = new JsonArray();
                 session["myTeam"] = new JsonArray(session["myTeam"][2].DeepClone()); session["queueId"] = -1;
                 res = new JsonObject { ["success"] = true, ["failedPlayers"] = new JsonArray() }; break;
+            case "GET /lol-lobby/v2/lobby/custom/available-bots": res = new JsonArray(new[] { 1, 3, 11, 22, 51, 53, 64, 86, 99, 103, 122, 412 }.Select(i => (JsonNode)new JsonObject { ["id"] = i, ["active"] = i != 53, ["name"] = "" + i }).ToArray()); break;
+            case "POST /lol-lobby/v1/lobby/custom/bots":
+                if ((string)body["teamId"] != "200" || !((string)body["botDifficulty"]).StartsWith("RS")) { Fail(400, "BAD_BOT"); break; }
+                var gc = lobby["gameConfig"].AsObject(); var t200 = gc["customTeam200"] as JsonArray; if (t200 is null) gc["customTeam200"] = t200 = new JsonArray();
+                if (t200.Count >= 5) { Fail(400, "TEAM_FULL"); break; }
+                t200.Add(new JsonObject { ["isBot"] = true, ["botUuid"] = Guid.NewGuid().ToString(), ["botChampionId"] = (int)body["championId"], ["botDifficulty"] = (string)body["botDifficulty"], ["botPosition"] = (string)body["position"], ["summonerInternalName"] = "" });
+                code = 204; break;
             case "DELETE /lol-lobby/v2/lobby": lobby = null; phase = "None"; break;
             case "PUT /lol-lobby/v2/lobby/members/localMember/position-preferences":
                 lobby["localMember"]["firstPositionPreference"] = (string)body["firstPreference"]; lobby["localMember"]["secondPositionPreference"] = (string)body["secondPreference"]; lobby["canStartActivity"] = true;
@@ -181,6 +188,11 @@ app.Run(async c =>
                     var want = s[6] is "request" ? "AVAILABLE" : s[6] is "cancel" ? "SENT" : "RECEIVED";
                     if ((string)w["state"] != want) { Fail(500, "bad swap state"); break; }
                     w["state"] = s[6] == "request" ? "SENT" : "AVAILABLE"; code = 204;
+                }
+                else if (m == "DELETE" && p.StartsWith("/lol-lobby/v1/lobby/custom/bots/") && s.Length == 9)
+                {
+                    var bots = lobby["gameConfig"]["customTeam200"].AsArray(); var hit = bots.FirstOrDefault(x => (string)x["botUuid"] == s[7]);
+                    if (hit is null || s[8] != "200") Fail(404, "NO_BOT"); else { bots.Remove(hit); code = 204; }
                 }
                 else if (p.StartsWith("/lol-champ-select/v1/session/actions/"))
                 {

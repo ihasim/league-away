@@ -137,6 +137,36 @@ public sealed class Hub(Store store)
     // ---------- canlı durum ----------
 
     /// <summary>Lobideki oyuncular: ad, resim, çerçeve ve roller. Önce ben.</summary>
+    // ---------- antrenman botları (rakip takım) ----------
+    JsonArray? _botIds;
+    static readonly string[] BotLevels = ["RSINTRO", "RSBEGINNER", "RSINTERMEDIATE"], Lanes = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
+
+    static JsonArray Bots(JsonNode? lobby) => new((lobby?["gameConfig"]?["customTeam200"] as JsonArray ?? []).Where(b => B(b, "isBot")).Select(b => (JsonNode)new JsonObject
+    {
+        ["id"] = S(b, "botUuid"), ["champion"] = I(b, "botChampionId"), ["pos"] = S(b, "botPosition"), ["level"] = Array.IndexOf(BotLevels, S(b, "botDifficulty"))
+    }).ToArray());
+
+    static async Task AddBot(Lcu lcu, int champion, string pos, int level)
+    {
+        if (champion <= 0 || !Lanes.Contains(pos) || level < 0 || level >= BotLevels.Length) throw new InvalidOperationException();
+        await lcu.Send(HttpMethod.Post, "/lol-lobby/v1/lobby/custom/bots", new JsonObject
+        { ["championId"] = champion, ["botDifficulty"] = BotLevels[level], ["teamId"] = "200", ["position"] = pos, ["botUuid"] = "" });
+    }
+
+    static async Task RemoveBot(Lcu lcu, string id)
+    {
+        if (!Guid.TryParse(id, out _)) throw new InvalidOperationException();
+        // LoL lobideki bot adını boş veriyor ama adreste boş ad kabul etmiyor; hangi adın geçtiği sonuçtan anlaşılır.
+        async Task<JsonObject?> Find() => Bots(await lcu.Get("/lol-lobby/v2/lobby")).OfType<JsonObject>().FirstOrDefault(b => S(b, "id") == id);
+        if (await Find() is not { } bot) return;
+        foreach (var name in new[] { "bot", id, $"bot_{I(bot, "champion")}_200" })
+        {
+            try { await lcu.Send(HttpMethod.Delete, $"/lol-lobby/v1/lobby/custom/bots/{name}/{id}/200"); } catch (LcuException) { continue; }
+            for (int i = 0; i < 4; i++) { if (await Find() is null) return; await Task.Delay(150); }
+        }
+        throw new LcuException(409, "LoL botu çıkarmadı.");
+    }
+
     async Task<JsonArray> Party(Lcu lcu, JsonNode lobby)
     {
         var my = S(lobby["localMember"], "puuid");
@@ -213,6 +243,13 @@ public sealed class Hub(Store store)
                     ["second"] = S(me, "secondPositionPreference"),
                     ["party"] = await Party(lcu, lobby)
                 };
+                if (S(cfg, "gameMode") == "PRACTICETOOL")
+                {
+                    _botIds ??= await lcu.TryGet("/lol-lobby/v2/lobby/custom/available-bots") is JsonArray { Count: > 0 } all
+                        ? new JsonArray(all.Where(b => B(b, "active")).Select(b => (JsonNode)I(b, "id")).ToArray()) : null;
+                    st["lobby"]!["botIds"] = _botIds?.DeepClone();
+                    st["lobby"]!["bots"] = Bots(lobby);
+                }
             }
             if (await lcu.TryGet("/lol-matchmaking/v1/search") is { } search)
             {
@@ -501,6 +538,11 @@ public sealed class Hub(Store store)
                         }
                     });
                     return null;
+                case "bot": // aynı yerdeki bot varsa yenisiyle değişir
+                    if (S(a, "id") is { Length: > 0 } was) await RemoveBot(lcu, was);
+                    await AddBot(lcu, I(a, "champion"), S(a, "pos"), I(a, "level"));
+                    return null;
+                case "unbot": await RemoveBot(lcu, S(a, "id")); return null;
                 case "start": 
                     if (await lcu.Send(HttpMethod.Post, "/lol-lobby/v1/lobby/custom/start-champ-select") is { } r && r["success"] is not null && !B(r, "success"))
                         throw new LcuException(409, "LoL seçimi başlatmadı.");

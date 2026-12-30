@@ -376,6 +376,7 @@ function renderPlay(usable) {
     <div class="self">${medal(me)}${nick(me)}</div>
     ${L.positions ? `<div class="rslots">${slot('first', L.first)}${roles && L.first !== 'FILL' ? slot('second', L.second) : ''}</div>
     <div class="rolebar">${Object.keys(POS).map(k => `<button class="${cur === k ? 'on' : ''}" data-role="${roleSlot}" data-v="${k}" aria-label="${POS[k]}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${roleImg(k, cur === k)}</button>`).join('')}</div>` : ''}
+    ${L.practice && L.leader ? botRow(L) : ''}
     ${L.maxMembers > 1 && !L.custom ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
       ? `<div class="mate" data-k="m">${medal(rest[i])}${nick(rest[i])}${L.positions ? `<span>${[rest[i].first, rest[i].second].filter(v => POS[v]).map(v => roleImg(v)).join('')}</span>` : ''}</div>`
       : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
@@ -383,6 +384,25 @@ function renderPlay(usable) {
   if (L.custom) playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="start" ${L.leader ? '' : 'disabled'}>${L.leader ? 'Başlat' : 'Lider başlatacak'}</button>`;
   else playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
 }
+// antrenmanda rakip botlar: her koridora bir tane
+const LEVELS = ['Çok kolay', 'Kolay', 'Orta'], LANES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+let botLevel = 1, botEdit = null;
+const pips = n => `<span class="pips" role="img" aria-label="${LEVELS[n] || ''}">${LEVELS.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+const botRow = L => `<div class="bots" data-k="bots"><h2>Rakip botlar</h2><div>${LANES.map(pos => {
+  const b = (L.bots || []).find(x => x.pos === pos);
+  return `<button class="bot ${b ? 'full' : ''}" data-k="b${pos}" data-bot="${pos}" aria-label="${POS[pos]}: ${b ? esc(by.champ[b.champion]?.name) : 'bot ekle'}"><span class="face">${b ? champImg(b.champion) : '<i>+</i>'}</span><span class="lane">${roleImg(pos, !!b)}</span>${b ? pips(b.level) : ''}</button>`;
+}).join('')}</div></div>`;
+const botGrid = v => D.champions.filter(x => (!S.lobby?.botIds || S.lobby.botIds.includes(x.id)) && x.id < 3000 && x.key.includes(norm(v))).map(x =>
+  `<button class="champ ${botEdit?.champion === x.id ? 'on' : ''}" data-k="b${x.id}" data-botchamp="${x.id}"><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('');
+function botSheet(pos) {
+  const b = (S.lobby?.bots || []).find(x => x.pos === pos);
+  botEdit = b ? { ...b } : { pos, champion: 0, id: '' };
+  if (b?.level >= 0) botLevel = b.level;
+  sheet(`Rakip bot: ${POS[pos]}`, '', b ? [{ label: `${by.champ[b.champion]?.name || 'Bot'} çıksın`, red: true, run: () => act('unbot', { id: b.id }) }] : [],
+    `<div class="seg">${LEVELS.map((t, i) => `<button class="${i === botLevel ? 'on' : ''}" data-level="${i}">${t}</button>`).join('')}</div>
+    <input id="bq" type="search" placeholder="Şampiyon ara" aria-label="Şampiyon ara"><div class="grid pickgrid" id="bgrid">${botGrid('')}</div>`);
+}
+const putBot = champion => act('bot', { id: botEdit.id, pos: botEdit.pos, champion, level: botLevel });
 let roleSlot = 'first', playBar = '';
 const roleImg = (v, on) => `<img src="/lol/${on ? 'posh' : 'pos'}-${v.toLowerCase()}.png" alt="${POS[v]}">`;
 const nick = p => `<b>${p.leader ? '<svg class="crown" viewBox="0 0 24 24" role="img" aria-label="Lider"><path d="M3 7l5 4 4-7 4 7 5-4-2 12H5z"/></svg>' : ''}${esc(p.name)}</b>`;
@@ -562,7 +582,10 @@ function renderSkins(c) {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
     return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}</span></button>
       ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk', s.chromaPreviewPath, c.champion) : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name, x.chromaPreviewPath, c.champion)).join('')}</div>` : ''}</div>`;
-  }).join('')}</div>`);
+  }).join('')}</div>${owned.length > 1 ? `<div class="thumbs" data-k="thumbs">${owned.map(s => {
+    const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
+    return `<button class="thumb ${on ? 'on' : ''}" data-k="t${s.id}" data-card="${s.id}" data-skin="${on ? c.skin : s.unlocked ? s.id : ch[0].id}" aria-label="${esc(s.name)}"><img src="${img(s.tilePath || s.splashPath)}" alt="" loading="lazy"></button>`;
+  }).join('')}</div>` : ''}`);
 }
 let peek = 0; // oyun içi görünümü açık olan renk
 function dot(id, colors, cur, label, path, champ) {
@@ -593,7 +616,7 @@ function renderSpells(c) {
 function sheet(title, text, options, html = '') {
   sheetActions = options;
   $('sheet').innerHTML = `<div class="sheet"><h1>${esc(title)}</h1>${text ? `<p class="muted">${esc(text)}</p>` : ''}${html}
-    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
+    ${options[0]?.html ? '<div class="trades">' : ''}${options.map((o, i) => `<button class="${o.html ? 'tile' : o.red ? 'big red' : o.main ? 'big' : 'queue mini'}" data-opt="${i}">${o.html || ''}${esc(o.label)}</button>`).join('')}${options[0]?.html ? '</div>' : ''}<button class="big alt" data-close>Vazgeç</button></div>`;
   $('sheet').hidden = false;
 }
 const closeSheet = () => { $('sheet').hidden = true; $('sheet').innerHTML = ''; };
@@ -601,9 +624,15 @@ $('sheet').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (e.target === $('sheet') || b?.dataset.close !== undefined) return closeSheet();
   if (b?.dataset.opt) { const run = sheetActions[+b.dataset.opt].run; const v = $('name')?.value; closeSheet(); run(v); }
+  if (b?.dataset.level) {
+    botLevel = +b.dataset.level;
+    if (botEdit.id) { closeSheet(); return putBot(botEdit.champion); } // duran botun zorluğu hemen değişir
+    for (const x of b.parentNode.children) x.classList.toggle('on', x === b);
+  }
+  if (b?.dataset.botchamp) { closeSheet(); putBot(+b.dataset.botchamp); }
   if (b?.dataset.runechamp) { runeChamp = +b.dataset.runechamp; draft = null; dirty = false; closeSheet(); render(); }
 });
-$('sheet').addEventListener('input', e => { if (e.target.id === 'rq') put($('rgrid'), champGrid(e.target.value)); });
+$('sheet').addEventListener('input', e => { if (e.target.id === 'rq') put($('rgrid'), champGrid(e.target.value)); if (e.target.id === 'bq') put($('bgrid'), botGrid(e.target.value)); });
 const champGrid = v => D.champions.filter(x => x.id < 3000 && x.key.includes(norm(v))).map(x => `<button class="champ" data-k="r${x.id}" data-runechamp="${x.id}"><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('');
 
 // ---------- bağlantı kodu ----------
@@ -627,6 +656,7 @@ document.body.addEventListener('click', async e => {
   if (d.do) return act(d.do);
   if (d.map !== undefined) { mapSel = d.map; return go(render); }
   if (d.queue) return act('lobby', { queueId: +d.queue });
+  if (d.bot) return botSheet(d.bot);
   if (d.rs) { roleSlot = d.rs; return render(); }
   if (d.role) {
     const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v }, none = x => !x || x === 'UNSELECTED';
@@ -650,7 +680,11 @@ document.body.addEventListener('click', async e => {
   if (d.bench) return act('bench', { id: +d.bench });
   if (d.skin) {
     peek = b.classList.contains('dot') ? +d.skin : 0; render(); fitLook();
-    return act('skin', { id: +d.skin }, peek ? '' : 'Kostüm seçildi');
+    if (d.card) {
+      document.querySelector(`.skins [data-k="s${d.card}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+      if (+d.skin === c.skin) return;
+    }
+    return act('skin', { id: +d.skin });
   }
   if (d.slot) { spellSlot = +d.slot; return render(); }
   if (d.spell && c) {
