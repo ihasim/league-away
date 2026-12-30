@@ -4,18 +4,26 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <RootNamespace>LoLOnToilet</RootNamespace>
     <AssemblyName>LoLOnToilet</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <EmbeddedResource Include="panel\panel.html" LogicalName="web/panel.html" />
     <EmbeddedResource Include="wwwroot\**" LogicalName="web/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- WebView2 paketi WPF sürümünü de ekliyor; kullanmıyoruz ve WindowsBase çakışması çıkarıyor. -->
+  <Target Name="DropWebViewWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup><Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup>
+  </Target>
 </Project>

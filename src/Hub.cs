@@ -111,7 +111,7 @@ public sealed class Hub(Store store)
             ["perks"] = Pick(perks, "id", "name", "iconPath", "shortDesc"),
             ["queues"] = Pick(queues.Where(q => S(q, "queueAvailability") == "Available" && B(q, "isVisible") && !B(q, "isCustom")
                     && S(q, "gameMode") != "TFT" && S(q, "category") == "PvP"),
-                "id", "name", "description", "gameMode", "isRanked", "showPositionSelector", "showQuickPlaySlotSelection")
+                "id", "name", "description", "gameMode", "gameSelectModeGroup")
         };
         _static = data;
         _staticFresh = true;
@@ -232,7 +232,7 @@ public sealed class Hub(Store store)
             {
                 _skins = new JsonArray(skins.Where(k => !B(k, "disabled")).Select(k =>
                 {
-                    var o = Copy(k, "id", "name", "unlocked", "isBase", "splashPath", "tilePath");
+                    var o = Copy(k, "id", "name", "unlocked", "splashPath", "tilePath", "chromaPreviewPath");
                     o["chromas"] = Pick((k!["childSkins"] as JsonArray ?? []).Where(c => !B(c, "disabled")),
                         "id", "name", "shortName", "unlocked", "colors", "chromaPreviewPath");
                     return (JsonNode)o;

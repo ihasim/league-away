@@ -69,7 +69,7 @@ async function onMessage(m) {
   if (m.type === 'static') { await loadStatic(); return render(); }
   const old = S; S = m; receivedAt = performance.now();
   transition(old);
-  render();
+  if (tab === 'play' && !S.cs && !old.lobby !== !S.lobby) go(render); else render();
 }
 setInterval(() => {
   if (!ws || ws.readyState !== 1) return;
@@ -119,13 +119,23 @@ async function lockIn(c) {
   locking = false; render();
   if (ban && r.error === undefined) lockFx(id, true);
 }
+// Kısa seçim animasyonu: şampiyon bandı açılır, yukarıdaki başlığa doğru süzülür. Dokunmayı engellemez.
+function pickFx(id) {
+  document.getElementById('pickfx')?.remove();
+  const el = document.createElement('div');
+  el.id = 'pickfx';
+  el.innerHTML = `<img src="${splash(id)}" alt=""><b>${esc(by.champ[id]?.name)}</b>`;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 850);
+}
 function lockFx(id, ban) {
+  document.getElementById('pickfx')?.remove();
   document.getElementById('lockfx')?.remove();
   const el = document.createElement('div');
   el.id = 'lockfx'; if (ban) el.className = 'ban';
   el.innerHTML = `<img src="${splash(id)}" alt=""><div><b>${esc(by.champ[id]?.name)}</b><span>${ban ? 'Yasaklandı' : 'Kilitlendi'}</span></div>`;
   document.body.append(el);
-  setTimeout(() => el.remove(), 1900);
+  setTimeout(() => el.remove(), 1250);
 }
 let toastTimer;
 function toast(text, bad, icon) {
@@ -260,29 +270,42 @@ function renderPlay(usable) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
       <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
   }
-  const name = D?.queues.find(q => q.id === L.queueId)?.description || 'Lobi';
+  const queue = D?.queues.find(q => q.id === L.queueId), name = queue?.description || 'Lobi';
   const role = (n, cur, other) => `<div class="chips roles">${Object.entries(POS).map(([k, v]) =>
     `<button class="chip ${cur === k ? 'on' : ''}" data-role="${n}" data-v="${k}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${v}</button>`).join('')}</div>`;
   const pen = S.search?.penalty || 0;
   const roles = !L.positions || (L.first && L.first !== 'UNSELECTED');
-  put(el, `<h1 class="title">${esc(name)}</h1>
+  put(el, `${mapHero(mapOf(queue), name)}
     ${L.positions ? role('first', L.first, L.second) + (roles && L.first !== 'FILL' ? '<div class="gap"></div>' + role('second', L.second, L.first) : '') : ''}
     ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}
     <div class="stack" style="margin-top:30px">
       <button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>
       <button class="big alt" data-do="leave">Lobiden çık</button></div>`);
-}const ART = { 420: 266, 440: 141, 400: 103, 480: 221, 450: 201 };
-const ORDER = [420, 440, 400, 480, 450];
-function queues(cur) {
-  const list = (D?.queues || []).filter(q => q.id !== cur).sort((a, b) => {
-    const o = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
-    return o(a) - o(b);
-  });
-  if (!list.length) return empty('Sıralar yükleniyor', '');
-  return (cur ? '' : '<h1 class="title">Ne oynuyoruz?</h1>') + `<div class="queues">${list.map((q, i) =>
-    `<button class="queue" style="--i:${i * 3}" data-k="q${q.id}" data-queue="${q.id}"><img src="${splash(ART[q.id] || 99)}" alt=""><b>${esc(q.description || q.name)}</b></button>`).join('')}</div>`;
+}const GM = '/lol-game-data/assets/content/src/leagueclient/gamemodeassets/';
+const MAPS = [
+  { id: 'sr', name: 'Sihirdar Vadisi', group: 'kSummonersRift', art: 'classic_sru/img/champ-select-planning-intro.jpg', icon: 'classic_sru/img/game-select-icon-hover.png' },
+  { id: 'aram', name: 'ARAM', group: 'kARAM', art: 'aram/img/parties-background.jpg', icon: 'aram/img/game-select-icon-hover.png' },
+  { id: 'alt', name: 'Diğer modlar', group: '', art: 'cherry/img/parties-background.jpg', icon: 'gamemodex/img/game-select-icon-hover.png' }
+];
+const mapOf = q => MAPS.find(m => m.group && m.group === q?.gameSelectModeGroup) || (q?.gameSelectModeGroup ? MAPS[2] : MAPS[q?.gameMode === 'ARAM' ? 1 : 0]);
+const ORDER = [420, 440, 400, 480, 490, 450];
+const chevron = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+const mapArt = m => `<img class="art" src="${img(GM + m.art)}" alt=""><img class="crest" src="${img(GM + m.icon)}" alt="">`;
+const mapHero = (m, title, back) => `<div class="map open ${m.id}" data-k="hero-${m.id}" style="view-transition-name:map-${m.id}">${mapArt(m)}<b>${esc(title)}</b>${back ? '<button class="back" data-map="" aria-label="Haritalara dön"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}</div>`;
+let mapSel = '';
+function queues() {
+  const all = D?.queues || [];
+  if (!all.length) return empty('Yükleniyor', '');
+  const m = MAPS.find(x => x.id === mapSel);
+  if (!m) return `<div class="maps">${MAPS.filter(x => all.some(q => mapOf(q) === x)).map((x, i) =>
+    `<button class="map ${x.id}" data-k="map-${x.id}" data-map="${x.id}" style="--i:${i * 5};view-transition-name:map-${x.id}">${mapArt(x)}<b>${x.name}</b></button>`).join('')}</div>`;
+  const rank = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
+  return mapHero(m, m.name, true) + `<div class="modes" data-k="modes">${all.filter(q => mapOf(q) === m).sort((a, b) => rank(a) - rank(b)).map((q, i) =>
+    `<button class="mode" data-k="q${q.id}" data-queue="${q.id}" style="--i:${i}"><b>${esc(q.description || q.name)}</b>${chevron}</button>`).join('')}</div>`;
 }
-
+// Haritanın karttan başlığa büyümesi: destekleyen telefonlarda tarayıcının kendi geçişi.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const go = fn => document.startViewTransition && !calm.matches && !document.hidden ? void document.startViewTransition(fn) : fn();
 // ---------- şampiyon ----------
 function choice(c) { return picked || c.selected; }
 function renderChamps(c) {
@@ -420,13 +443,23 @@ function renderSkins(c) {
   put(el, `<div class="skins">${owned.map(s => {
     const ch = s.chromas.filter(x => x.unlocked), on = s.id === c.skin || ch.some(x => x.id === c.skin);
     return `<div class="card" data-k="s${s.id}"><button class="skin ${on ? 'on' : ''}" data-skin="${s.id}" ${s.unlocked ? '' : 'disabled'}><img src="${img(s.splashPath || s.tilePath)}" alt="" loading="lazy"><span class="cap">${esc(s.name)}</span></button>
-      ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk') : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name)).join('')}</div>` : ''}</div>`;
+      ${ch.length ? `<div class="dots">${s.unlocked ? dot(s.id, [], c.skin, 'Normal renk', s.chromaPreviewPath, c.champion) : ''}${ch.map(x => dot(x.id, x.colors, c.skin, x.shortName || x.name, x.chromaPreviewPath, c.champion)).join('')}</div>` : ''}</div>`;
   }).join('')}</div>`);
 }
-function dot(id, colors, cur, label) {
+let peek = 0; // oyun içi görünümü açık olan renk
+function dot(id, colors, cur, label, path, champ) {
   const ok = (colors || []).filter(x => /^#[0-9a-f]{3,8}$/i.test(x));
   const [a, b] = [ok[0] || '#9fb0b5', ok[1] || ok[0] || '#33424a'];
-  return `<button class="dot ${id === cur ? 'on' : ''}" data-skin="${id}" aria-label="${esc(label)}" style="background:linear-gradient(135deg,${a} 50%,${b} 50%)"></button>`;
+  const old = `/lol-game-data/assets/v1/champion-chroma-images/${champ}/${id}.png`;
+  const look = peek === id ? `<span class="look" data-k="l${id}"><img src="${img(path || old)}&alt=${encodeURIComponent(old)}" alt="${esc(label)}"></span>` : '';
+  return `<span class="dw" data-k="d${id}">${look}<button class="dot ${id === cur ? 'on' : ''}" data-k="b" data-skin="${id}" aria-label="${esc(label)}" style="background:linear-gradient(135deg,${a} 50%,${b} 50%)"></button></span>`;
+}
+
+/** Önizleme balonu ekranın kenarından taşmasın. */
+function fitLook() {
+  const el = document.querySelector('.look'); if (!el) return;
+  const r = el.parentNode.getBoundingClientRect(), mid = r.left + r.width / 2, half = 84;
+  el.style.setProperty('--shift', Math.max(half + 6 - mid, Math.min(0, innerWidth - half - 6 - mid)) + 'px');
 }
 
 // ---------- büyü ----------
@@ -474,6 +507,7 @@ document.body.addEventListener('click', async e => {
   const d = b.dataset, c = cs();
   if (d.tab) { tab = d.tab; document.querySelector('main').scrollTop = 0; return render(); }
   if (d.do) return act(d.do);
+  if (d.map !== undefined) { mapSel = d.map; return go(render); }
   if (d.queue) return act('lobby', { queueId: +d.queue });
   if (d.role) {
     const L = S.lobby, v = { first: L.first, second: L.second, [d.role]: d.v };
@@ -481,6 +515,7 @@ document.body.addEventListener('click', async e => {
     return act('positions', v);
   }
   if (d.champ && c) {
+    if (c.mode !== 'ban' && +d.champ !== choice(c)) pickFx(+d.champ);
     picked = +d.champ; render();
     const r = await act('hover', { id: picked, mode: c.mode });
     if (r?.error !== undefined) { picked = 0; render(); }
@@ -489,7 +524,10 @@ document.body.addEventListener('click', async e => {
   if (d.lock !== undefined && c) return lockIn(c);
   if (d.native) return native({ cmd: d.native });
   if (d.bench) return act('bench', { id: +d.bench });
-  if (d.skin) return act('skin', { id: +d.skin }, 'Kostüm seçildi');
+  if (d.skin) {
+    peek = b.classList.contains('dot') ? +d.skin : 0; render(); fitLook();
+    return act('skin', { id: +d.skin }, peek ? '' : 'Kostüm seçildi');
+  }
   if (d.slot) { spellSlot = +d.slot; return render(); }
   if (d.spell && c) {
     const s = c.spells.slice(), id = +d.spell, other = 1 - spellSlot;

@@ -13,7 +13,7 @@ JsonNode F(string n) => JsonNode.Parse(File.ReadAllText(Path.Combine(dir, n)));
 JsonNode champs = F("cd-champion-summary.json"), perks = F("cd-perks.json"), spells = F("cd-summoner-spells.json");
 var styles = F("cd-perkstyles.json")["styles"];
 var ahri = F("cd-103.json");
-var queues = new JsonArray(F("cd-queues.json").AsArray().Where(q => new[] { 400, 420, 440, 450, 480 }.Contains((int)q["id"])).Select(q =>
+var queues = new JsonArray(F("cd-queues.json").AsArray().Where(q => new[] { 400, 420, 440, 450, 480, 1700, 2400 }.Contains((int)q["id"])).Select(q =>
 {
     var o = q.DeepClone().AsObject(); int id = (int)o["id"];
     o["queueAvailability"] = "Available"; o["isVisible"] = true; o["isCustom"] = false; o["category"] = "PvP";
@@ -131,8 +131,8 @@ app.Run(async c =>
                 int cur = (int)Me()["championId"];
                 res = cur != 103 ? new JsonArray() : new JsonArray(ahri["skins"].AsArray().Select((k, i) => (JsonNode)new JsonObject
                 {
-                    ["id"] = (int)k["id"], ["championId"] = 103, ["name"] = (string)k["name"], ["unlocked"] = i % 3 == 0, ["disabled"] = false, ["isBase"] = i == 0, ["splashPath"] = (string)k["splashPath"], ["tilePath"] = (string)k["tilePath"],
-                    ["childSkins"] = new JsonArray((k["chromas"]?.AsArray() ?? []).Select((ch, j) => (JsonNode)new JsonObject { ["id"] = (int)ch["id"], ["championId"] = 103, ["name"] = (string)ch["name"], ["colors"] = ch["colors"].DeepClone(), ["unlocked"] = i % 3 == 0 && j < 3 }).ToArray())
+                    ["id"] = (int)k["id"], ["championId"] = 103, ["name"] = (string)k["name"], ["unlocked"] = i % 3 == 0, ["disabled"] = false, ["isBase"] = i == 0, ["chromaPreviewPath"] = (string)k["chromaPath"], ["splashPath"] = (string)k["splashPath"], ["tilePath"] = (string)k["tilePath"],
+                    ["childSkins"] = new JsonArray((k["chromas"]?.AsArray() ?? []).Select((ch, j) => (JsonNode)new JsonObject { ["id"] = (int)ch["id"], ["championId"] = 103, ["name"] = (string)ch["name"], ["chromaPreviewPath"] = (string)ch["chromaPath"], ["colors"] = ch["colors"].DeepClone(), ["unlocked"] = i % 3 == 0 && j < 3 }).ToArray())
                 }).ToArray()); break;
             case "PATCH /lol-champ-select/v1/session/my-selection": foreach (var kv in body.AsObject()) Me()[kv.Key] = kv.Value.DeepClone(); code = 204; break;
             case "POST /lol-champ-select/v1/session/my-selection/reroll": session["rerollsRemaining"] = 0; code = 204; break;

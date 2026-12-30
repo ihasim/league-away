@@ -2,44 +2,38 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using QRCoder;
 
 namespace LoLOnToilet;
 
-/// <summary>Bağlantı kodunu ve bağlantı durumunu gösteren küçük pencere; kapatınca saatin yanına iner.</summary>
+/// <summary>
+/// QR'ı, kodu ve durumu gösteren pencere. Arayüzü gömülü panel.html; ağa hiç açılmaz,
+/// yalnızca bu pencerenin içinde "panel.local" adresinden verilir.
+/// </summary>
 sealed class MainForm : Form
 {
-    static readonly Color Ink = Color.FromArgb(16, 22, 26), Panel = Color.FromArgb(27, 36, 42),
-        Porcelain = Color.FromArgb(238, 242, 240), Muted = Color.FromArgb(150, 165, 170),
-        Gold = Color.FromArgb(226, 190, 116), Good = Color.FromArgb(111, 220, 184), Bad = Color.FromArgb(240, 150, 110);
-    const string Rule = "LoL On Toilet";
-
+    const string Rule = "LoL On Toilet", Origin = "https://panel.local/";
     readonly Store _store; readonly Hub _hub; readonly int _port;
-    readonly Label _code = new() { Size = new(264, 96), TextAlign = ContentAlignment.MiddleCenter, BackColor = Panel, ForeColor = Gold, Font = new Font("Segoe UI Semibold", 34) };
-    readonly Label _lol = Caption(10), _phone = Caption(10), _hint = Caption(9.5f);
-    readonly Button _wallButton;
+    readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(9, 14, 23) };
     readonly NotifyIcon _tray;
-    readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
-    bool _quit, _told;
-    
+    readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
+    bool _quit, _told, _ready, _wall = true;
+    string _address = "", _sent = "", _qrUrl = "", _qrSvg = "";
 
     public MainForm(Store store, Hub hub, int port)
     {
         (_store, _hub, _port) = (store, hub, port);
         Text = "LoL On Toilet";
-        BackColor = Ink; ForeColor = Porcelain; Font = new Font("Segoe UI", 10);
-        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        BackColor = Color.FromArgb(9, 14, 23);
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new(96, 96); ClientSize = new(940, 560);
         using (var ms = new MemoryStream(Program.Resource("icon.png")))
         using (var bmp = new Bitmap(ms)) Icon = Icon.FromHandle(new Bitmap(bmp, 32, 32).GetHicon());
-
-        var flow = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new(28, 20, 28, 20) };
-        var title = Caption(16); title.Text = "Bağlantı kodu"; title.Font = new Font("Segoe UI Semibold", 16);
-        _hint.ForeColor = Muted;
-        _wallButton = Button("Güvenlik duvarı izni ver", (_, _) => AllowFirewall());
-        var renew = Button("Kodu yenile, telefonları çıkar", (_, _) => { _store.NewToken(); _hub.DropPhones(); RefreshStatus(); });
-        flow.Controls.AddRange([title, _code, _hint, _lol, _phone, _wallButton, renew]);
-        foreach (Control c in flow.Controls) c.Margin = new Padding(0, 5, 0, 5);
-        Controls.Add(flow);
+        Controls.Add(_web);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Göster", null, (_, _) => Reveal());
@@ -48,47 +42,116 @@ sealed class MainForm : Form
         _tray.DoubleClick += (_, _) => Reveal();
 
         NetworkChange.NetworkAddressChanged += OnNetwork;
-        _timer.Tick += (_, _) => RefreshStatus();
-        LoadIps(); RefreshStatus(); _ = CheckFirewall();
+        _timer.Tick += (_, _) => Push();
+        LoadAddress(); _ = CheckFirewall(); _ = StartWeb();
         _timer.Start();
     }
 
-    static Label Caption(float size) => new() { AutoSize = true, Font = new Font("Segoe UI", size), ForeColor = Porcelain, MaximumSize = new(264, 0) };
+    // ---------- arayüz ----------
 
-    static Button Button(string text, EventHandler click)
+    async Task StartWeb()
     {
-        var b = new Button { Text = text, Width = 264, Height = 36, FlatStyle = FlatStyle.Flat, BackColor = Panel, ForeColor = Porcelain, Cursor = Cursors.Hand };
-        b.FlatAppearance.BorderSize = 0;
-        b.Click += click;
-        return b;
+        try
+        {
+            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_store.Dir, "pencere"));
+            await _web.EnsureCoreWebView2Async(env);
+        }
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or DllNotFoundException or UnauthorizedAccessException) { Fallback(); return; }
+        var core = _web.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsNonClientRegionSupportEnabled = true; // üst kısımdan sürüklenebilsin
+        core.AddWebResourceRequestedFilter(Origin + "*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += Serve;
+        core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin, StringComparison.Ordinal);
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.WebMessageReceived += (_, e) => OnMessage(e.TryGetWebMessageAsString());
+        core.Navigate(Origin);
     }
 
-    void OnNetwork(object? s, EventArgs e) { if (IsHandleCreated && !IsDisposed) BeginInvoke(LoadIps); }
-
-    void LoadIps()
+    async void Serve(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
-        // Ağ geçidi olan bağlantılar (gerçek Wi-Fi/Ethernet) sanal adaptörlerin önüne geçsin.
-        var ips = NetworkInterface.GetAllNetworkInterfaces()
+        using var wait = e.GetDeferral();
+        var env = _web.CoreWebView2.Environment;
+        var uri = new Uri(e.Request.Uri);
+        (byte[] data, string type)? file = null;
+        if (uri.AbsolutePath == "/") file = (Program.Resource("panel.html"), "text/html; charset=utf-8");
+        else if (uri.AbsolutePath == "/img" && uri.Query.StartsWith("?p=", StringComparison.Ordinal)) file = await _hub.Image(Uri.UnescapeDataString(uri.Query[3..]));
+        e.Response = file is { } f
+            ? env.CreateWebResourceResponse(new MemoryStream(f.data), 200, "OK", "Content-Type: " + f.type)
+            : env.CreateWebResourceResponse(null, 404, "Not Found", "");
+    }
+
+    void OnMessage(string cmd)
+    {
+        switch (cmd)
+        {
+            case "ready": _ready = true; _sent = ""; break;
+            case "min": WindowState = FormWindowState.Minimized; break;
+            case "close": Close(); break;
+            case "wall": AllowFirewall(); break;
+            case "renew": _store.NewToken(); _hub.DropPhones(); break;
+        }
+        Push();
+    }
+
+    void Push()
+    {
+        if (!_ready || _web.CoreWebView2 is null) return;
+        var url = _address.Length > 0 ? $"http://{_address}/#{_store.Token}" : "";
+        if (url != _qrUrl) (_qrUrl, _qrSvg) = (url, url.Length > 0 ? Qr(url) : "");
+        var state = JsonNode.Parse(_hub.State);
+        int champ = Num(state?["cs"]?["champion"]);
+        if (champ == 0 && state?["cs"]?["mode"]?.ToString() != "ban") champ = Num(state?["cs"]?["selected"]);
+        var name = champ == 0 ? null : (_hub.Static?["champions"] as JsonArray)?.FirstOrDefault(c => Num(c?["id"]) == champ)?["name"]?.ToString();
+        var json = new JsonObject
+        {
+            ["code"] = _store.Code, ["qr"] = _qrSvg, ["address"] = _address, ["wall"] = _wall, ["phones"] = _hub.PhoneCount,
+            ["lol"] = _hub.LolConnected, ["phase"] = state?["phase"]?.ToString(), ["champ"] = champ, ["name"] = name
+        }.ToJsonString();
+        if (json == _sent) return;
+        _sent = json;
+        _web.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    static int Num(JsonNode? n) => n is JsonValue v && v.TryGetValue(out double d) ? (int)d : 0;
+
+    // Anahtar # işaretinden sonra: tarayıcı bu kısmı ağ üzerinden göndermez.
+    static string Qr(string url)
+    {
+        using var gen = new QRCodeGenerator();
+        using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
+        return new SvgQRCode(data).GetGraphic(4, "#0b1320", "#f1ece0", true, SvgQRCode.SizingMode.ViewBoxAttribute);
+    }
+
+    /// <summary>WebView2 yoksa (çok eski Windows) bağlanmak için gereken en az bilgi.</summary>
+    void Fallback()
+    {
+        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
+        Controls.Clear();
+        Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.White, Font = new Font("Segoe UI", 28), Text = _store.Code + "\n" + _address });
+    }
+
+    // ---------- ağ ----------
+
+    void OnNetwork(object? s, EventArgs e) { if (IsHandleCreated && !IsDisposed) BeginInvoke(LoadAddress); }
+
+    void LoadAddress()
+    {
+        // Ağ geçidi olan bağlantı (gerçek Wi-Fi/Ethernet) sanal adaptörlerin önüne geçsin.
+        var ip = NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-            .Select(n => (n.Name, Props: n.GetIPProperties()))
-            .SelectMany(n => n.Props.UnicastAddresses
+            .Select(n => n.GetIPProperties())
+            .SelectMany(p => p.UnicastAddresses
                 .Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254."))
-                .Select(u => (Ip: u.Address.ToString(), n.Name, Gate: n.Props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork))))
-            .OrderByDescending(x => x.Gate).Select(x => _port == 8777 ? x.Ip : $"{x.Ip}:{_port}").ToArray();
-        _hint.Text = ips.Length > 0
-            ? ips[0]
-            : "Ağ bağlantısı yok. Bilgisayarı Wi-Fi'a bağla.";
+                .Select(u => (Ip: u.Address.ToString(), Gate: p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork))))
+            .OrderByDescending(x => x.Gate).Select(x => x.Ip).FirstOrDefault();
+        _address = ip is null ? "" : $"{ip}:{_port}";
+        Push();
     }
-    void RefreshStatus()
-    {
-        _code.Text = _store.Code.Insert(3, " ");
-        _lol.Text = _hub.LolConnected ? "●  LoL istemcisi bağlı" : "○  LoL istemcisi bekleniyor";
-        _lol.ForeColor = _hub.LolConnected ? Good : Muted;
-        _phone.Text = _hub.PhoneCount > 0 ? $"●  {_hub.PhoneCount} telefon bağlı" : "○  Telefon bağlı değil";
-        _phone.ForeColor = _hub.PhoneCount > 0 ? Good : Muted;
-    }
-
-    // ---------- güvenlik duvarı ----------
 
     async Task CheckFirewall()
     {
@@ -105,8 +168,8 @@ sealed class MainForm : Form
             catch (Win32Exception) { return ""; }
         });
         if (IsDisposed) return;
-        bool ok = output.Contains(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
-        _wallButton.Visible = !ok;
+        _wall = output.Contains(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Push();
     }
 
     async void AllowFirewall()
@@ -126,6 +189,29 @@ sealed class MainForm : Form
 
     // ---------- pencere ----------
 
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2, line = 0x503A2A; // yuvarlak köşe, ince çerçeve (BGR)
+        _ = DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+        _ = DwmSetWindowAttribute(Handle, 34, ref line, sizeof(int));
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        ClientSize = new(940 * DeviceDpi / 96, 560 * DeviceDpi / 96);
+        CenterToScreen();
+    }
+
+    // Çerçevesiz pencerede gölge ve görev çubuğundan küçültme.
+    protected override CreateParams CreateParams
+    {
+        get { var p = base.CreateParams; p.ClassStyle |= 0x20000; p.Style |= 0x20000; return p; }
+    }
+
     void Reveal() { Show(); WindowState = FormWindowState.Normal; Activate(); }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -134,7 +220,7 @@ sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
-            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "LoL On Toilet çalışmaya devam ediyor", "Kapatmak için saatin yanındaki simgeye sağ tıkla.", ToolTipIcon.Info); }
+            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "LoL On Toilet açık", "Kapatmak için simgeye sağ tıkla.", ToolTipIcon.Info); }
             return;
         }
         NetworkChange.NetworkAddressChanged -= OnNetwork;

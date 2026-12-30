@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><title>LoL On Toilet</title>
+<style>
+:root{--bg:#090e17;--panel:#121b2a;--raise:#1c2839;--line:#2a3a50;--text:#f1ece0;--muted:#a3b0c2;--gold:#e2be74;--go:#36d6bd;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:15px/1.4 "Segoe UI Variable Display","Segoe UI",sans-serif;user-select:none;cursor:default}
+body{display:grid;grid-template-columns:1fr 372px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#art{position:relative;overflow:hidden;background:radial-gradient(90% 80% at 30% 20%,#1d4468,#0c1626 75%)}
+#art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:in 1s both,drift 18s ease-in-out infinite alternate}
+#art::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 55%,var(--bg)),linear-gradient(transparent 45%,rgba(9,14,23,.92))}
+#say{position:absolute;z-index:2;left:36px;bottom:32px;right:40px}
+#say h1{margin:0;font-size:44px;line-height:1.05;font-weight:750;letter-spacing:-.01em;text-shadow:0 3px 24px #000}
+#say p{margin:10px 0 0;font-size:17px;display:flex;align-items:center;gap:10px}
+#say p::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--muted)}
+#say.on p::before{background:var(--go);box-shadow:0 0 14px var(--go)}
+.drag{position:fixed;inset:0 0 auto;height:46px;z-index:3;app-region:drag;-webkit-app-region:drag}
+.win{position:fixed;top:0;right:0;z-index:4;display:flex;app-region:no-drag;-webkit-app-region:no-drag}
+.win button{width:48px;height:40px;display:grid;place-items:center;color:var(--muted)}
+.win button:hover{background:var(--raise);color:var(--text)}.win #close:hover{background:#c8443a;color:#fff}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#side{position:relative;display:grid;align-content:center;justify-items:center;padding:52px 34px 26px;gap:0}
+.view{display:grid;justify-items:center;width:100%;animation:rise .45s var(--ease) both}
+#qr{position:relative;width:226px;height:226px;padding:13px;border-radius:26px;background:var(--text);box-shadow:0 0 0 1px rgba(226,190,116,.5),0 0 60px -8px rgba(226,190,116,.45)}
+#qr svg{width:100%;height:100%;display:block}
+.or{display:flex;align-items:center;gap:14px;width:100%;margin:22px 0 16px;color:var(--muted)}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+#code{display:flex;gap:7px}
+#code span{width:44px;height:58px;border-radius:13px;background:linear-gradient(var(--raise),var(--panel));box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center;font-size:30px;font-weight:700;color:var(--gold);font-variant-numeric:tabular-nums;animation:flip .45s var(--ease) both}
+#code span:nth-child(3){margin-right:10px}
+#addr{margin:14px 0 0;color:var(--muted)}
+.done{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle,rgba(54,214,189,.28),transparent 70%);box-shadow:0 0 0 2px var(--go),0 0 60px -6px var(--go)}
+.done svg{width:74px;height:74px;fill:none;stroke:var(--go);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.done path{stroke-dasharray:40;animation:draw .6s .15s var(--ease) both}
+#phones h2{margin:26px 0 24px;font-size:26px}
+.btn{min-height:46px;padding:0 20px;border-radius:14px;background:var(--raise);font-weight:600;transition:.18s}
+.btn:hover{background:#263750}
+#wall{width:100%;margin-top:20px;background:linear-gradient(#f0d193,var(--gold) 45%,#c4974a);color:#2a1c05}
+#wall:hover{filter:brightness(1.07)}
+#renew{position:absolute;left:26px;top:8px;width:36px;height:36px;display:grid;place-items:center;border-radius:10px;color:var(--muted);z-index:4;app-region:no-drag}
+#renew:hover{background:var(--raise);color:var(--text)}#renew:active svg{transform:rotate(180deg)}#renew svg{transition:transform .35s var(--ease)}
+@keyframes in{from{opacity:0}}@keyframes drift{from{transform:scale(1.02)}to{transform:scale(1.13) translateX(-1%)}}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}@keyframes flip{from{opacity:0;transform:rotateX(80deg)}}@keyframes draw{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
+</style></head>
+<body>
+<div class="drag"></div>
+<div class="win"><button id="min" aria-label="Küçült"><svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button id="close" aria-label="Kapat"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+<div id="art"><div id="say"><h1></h1><p></p></div></div>
+<div id="side">
+  <button id="renew" title="Kodu yenile ve telefonları çıkar" aria-label="Kodu yenile ve telefonları çıkar"><svg class="i" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.300 6.300M20 5v6h-6"/></svg></button>
+  <div class="view" id="pair"><div id="qr" role="img" aria-label="Bağlantı QR kodu"></div><div class="or">veya</div><div id="code"></div><p id="addr"></p></div>
+  <div class="view" id="phones" hidden><div class="done"><svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></div><h2></h2><button class="btn" id="more">Telefon ekle</button></div>
+  <button class="btn" id="wall" hidden>Güvenlik duvarına izin ver</button>
+</div>
+<script>
+'use strict';
+const $ = i => document.getElementById(i), send = m => chrome.webview.postMessage(m);
+const GM = '/lol-game-data/assets/content/src/leagueclient/gamemodeassets/';
+const PHASE = { Lobby: 'Lobi', Matchmaking: 'Maç aranıyor', ReadyCheck: 'Maç bulundu', ChampSelect: 'Şampiyon seçimi', GameStart: 'Oyunda', InProgress: 'Oyunda', Reconnect: 'Oyunda' };
+let last = {}, adding = false;
+function art(champ) {
+  const p = champ ? `/lol-game-data/assets/v1/champion-splashes/${champ}/${champ}000.jpg` : GM + 'classic_sru/img/champ-select-planning-intro.jpg';
+  const i = new Image(); i.alt = '';
+  i.onload = () => { const old = $('art').querySelectorAll('img'); $('art').prepend(i); old.forEach(o => { $('art').append(o); o.animate([{ opacity: 1 }, { opacity: 0 }], 500).onfinish = () => o.remove(); }); };
+  i.src = '/img?p=' + encodeURIComponent(p);
+}
+chrome.webview.addEventListener('message', e => {
+  const s = e.data;
+  if (s.champ !== last.champ || s.lol !== last.lol) art(s.champ);
+  $('say').className = s.lol ? 'on' : '';
+  $('say').querySelector('h1').textContent = s.name || 'LoL On Toilet';
+  $('say').querySelector('p').textContent = s.lol ? PHASE[s.phase] || 'LoL bağlı' : 'LoL kapalı';
+  if (s.qr !== last.qr) $('qr').innerHTML = s.qr;
+  if (s.code !== last.code) $('code').innerHTML = [...s.code].map((c, i) => `<span style="animation-delay:${i * 45}ms">${c}</span>`).join('');
+  $('addr').textContent = s.address || 'Wi-Fi’a bağlan';
+  if (s.phones !== last.phones) adding = false;
+  $('phones').querySelector('h2').textContent = s.phones > 1 ? s.phones + ' telefon bağlı' : 'Telefon bağlı';
+  $('wall').hidden = s.wall;
+  last = s; swap();
+});
+function swap() { const linked = last.phones > 0 && !adding; $('pair').hidden = linked; $('phones').hidden = !linked; }
+$('more').onclick = () => { adding = true; swap(); };
+for (const id of ['min', 'close', 'wall', 'renew']) $(id).onclick = () => send(id);
+document.addEventListener('contextmenu', e => e.preventDefault());
+send('ready');
+</script></body></html>

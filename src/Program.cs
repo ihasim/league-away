@@ -93,9 +93,9 @@ static class Program
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return Results.Json(new { error = "LoL istemcisi yanıt vermiyor.", status = 502 }, statusCode: 502); }
             catch (Exception e) when (e is InvalidOperationException or FormatException) { return Results.Json(new { error = "Geçersiz istek.", status = 400 }, statusCode: 400); }
         });
-        app.MapGet("/img", async (string p, HttpContext c) =>
+        app.MapGet("/img", async (string p, string? alt, HttpContext c) =>
         {
-            if (await hub.Image(p) is not { } img) return Results.NotFound();
+            if ((await hub.Image(p) ?? (alt is null ? null : await hub.Image(alt))) is not { } img) return Results.NotFound();
             c.Response.Headers.CacheControl = "private, max-age=604800";
             return Results.Bytes(img.data, img.type);
         });
