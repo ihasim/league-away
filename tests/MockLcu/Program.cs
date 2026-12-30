@@ -85,6 +85,10 @@ app.Run(async c =>
             case "full": canAdd = false; pages = new JsonArray(pages.Where(x => !((string)x["name"]).StartsWith("LoT ")).Select(x => x.DeepClone()).ToArray()); break;
             case "stuck": stuck = !stuck; break;
             case "game": phase = "InProgress"; session = null; started = DateTime.UtcNow.AddMinutes(-12.4); break;
+            case "flip": // eklenti gibi: süre dolmadan 0,2 sn önce rengi ana kostüme döndür
+                session["timer"] = Timer("FINALIZATION", 4000);
+                _ = Task.Run(async () => { await Task.Delay(3800); int k = (int)Me()["selectedSkinId"]; Me()["selectedSkinId"] = 103027; await Task.Delay(200); log.Enqueue($"FLIP once={k} oyuna={(int)Me()["selectedSkinId"]}"); phase = "InProgress"; session = null; started = DateTime.UtcNow; });
+                break;
             case "loading": phase = "InProgress"; session = null; started = default; break;
             case "aram": phase = "ChampSelect"; session = Session("BAN_PICK"); session["queueId"] = 450; session["actions"] = new JsonArray(); session["benchEnabled"] = true; session["benchChampions"] = new JsonArray(new JsonObject { ["championId"] = 99 }, new JsonObject { ["championId"] = 22 }); session["allowRerolling"] = true; session["rerollsRemaining"] = 1; Me()["championId"] = 103; Me()["selectedSkinId"] = 103000; break;
         }
@@ -172,6 +176,7 @@ app.Run(async c =>
                     ["id"] = (int)k["id"], ["championId"] = 103, ["name"] = (string)k["name"], ["unlocked"] = i % 3 == 0, ["disabled"] = false, ["isBase"] = i == 0, ["chromaPreviewPath"] = (string)k["chromaPath"], ["splashPath"] = (string)k["splashPath"], ["tilePath"] = (string)k["tilePath"],
                     ["childSkins"] = new JsonArray((k["chromas"]?.AsArray() ?? []).Select((ch, j) => (JsonNode)new JsonObject { ["id"] = (int)ch["id"], ["championId"] = 103, ["name"] = (string)ch["name"], ["chromaPreviewPath"] = (string)ch["chromaPath"], ["colors"] = ch["colors"].DeepClone(), ["unlocked"] = i % 3 == 0 && j < 3 }).ToArray())
                 }).ToArray()); break;
+            case "GET /lol-champ-select/v1/session/my-selection": if (session is null) Fail(404, "NO_SESSION"); else res = Me(); break;
             case "PATCH /lol-champ-select/v1/session/my-selection": foreach (var kv in body.AsObject()) Me()[kv.Key] = kv.Value.DeepClone(); code = 204; break;
             case "POST /lol-champ-select/v1/session/my-selection/reroll": session["rerollsRemaining"] = 0; code = 204; break;
             case "GET /lol-perks/v1/pages": res = pages; break;

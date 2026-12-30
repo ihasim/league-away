@@ -231,7 +231,8 @@ input::placeholder{color:var(--muted)}
 .pips{display:flex;gap:4px}.pips i{width:7px;height:7px;border-radius:50%;background:rgba(200,212,255,.25)}.pips .on{background:var(--ban)}
 .seg{display:flex;padding:5px;border-radius:28px;background:rgba(7,10,24,.4);box-shadow:inset 0 0 0 1px var(--line)}.seg button{flex:1;min-height:46px;border-radius:23px;font-weight:600}
 .seg .on{background:linear-gradient(160deg,rgba(240,209,147,.36),rgba(226,190,116,.14));box-shadow:inset 0 1px 0 rgba(255,240,205,.45),inset 0 0 0 1px rgba(226,190,116,.45);color:#ffe9bd}
-.pickgrid{height:36dvh;overflow-y:auto;padding:4px 3px;align-content:start}
+#bseg{display:grid;gap:10px}.lanes button{display:grid;place-items:center}.lanes img{width:28px;height:28px}
+.pickgrid{height:31dvh;overflow-y:auto;padding:4px 3px;align-content:start}
 .spellpair{display:flex;gap:12px;padding:16px 0}
 .spellpair button{flex:1;display:flex;align-items:center;justify-content:center;gap:16px;font-size:24px;padding:14px;border-radius:26px;background:var(--glass);text-align:left;box-shadow:var(--edge);min-width:0}
 .spellpair button.on{box-shadow:inset 0 0 0 1.5px var(--gold),0 0 22px -5px var(--gold)}
@@ -291,3 +292,4 @@ nav i::after{content:"";position:absolute;inset:5px;border-radius:27px;backgroun
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}#lockfx{animation-duration:1.2s!important}#pickfx{display:none}}
 
 @media(max-height:700px){section{padding-bottom:12px}.map{height:18dvh}.maps{gap:11px;padding-top:4px}.mode{min-height:58px}nav{margin-bottom:calc(6px + var(--safe))}nav button{min-height:54px}.big{min-height:52px}#bar:not(:empty){padding:8px 16px}.self{margin-top:46px}.ring{width:180px;height:180px;margin:14px auto 20px}.ready{padding-top:1vh}.ready .big{min-height:88px}}
+.sheet:has([data-botsave]) .pickgrid{height:25dvh}

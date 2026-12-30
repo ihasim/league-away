@@ -558,7 +558,10 @@ public sealed class Hub(Store store)
                 case "decline": await lcu.Send(HttpMethod.Post, "/lol-matchmaking/v1/ready-check/decline"); return null;
                 case "hover": await SetChampion(lcu, a, false); return null;
                 case "lock": await SetChampion(lcu, a, true); return null;
-                case "skin": await Selection(lcu, new JsonObject { ["selectedSkinId"] = I(a, "id") }); return null;
+                case "skin":
+                    await Selection(lcu, new JsonObject { ["selectedSkinId"] = I(a, "id") });
+                    KeepColor(lcu, I(a, "id"));
+                    return null;
                 case "spells": await Selection(lcu, new JsonObject { ["spell1Id"] = I(a, "spell1"), ["spell2Id"] = I(a, "spell2") }); return null;
                 case "bench": await lcu.Send(HttpMethod.Post, $"/lol-champ-select/v1/session/bench/swap/{I(a, "id")}"); return null;
                 case "swap":
@@ -573,6 +576,50 @@ public sealed class Hub(Store store)
             }
         }
         finally { Wake(); }
+    }
+
+    // ---------- renk koruması ----------
+    // Bazı istemci eklentileri oyundan ~0,2 sn önce seçili rengi kostümün ana hâline döndürüyor.
+    // Telefondan seçilen (ve hesapta açık olan) renk o anda geri yazılır.
+    CancellationTokenSource? _color;
+
+    void KeepColor(Lcu lcu, int id)
+    {
+        _color?.Cancel(); _color = null;
+        var skin = (_skins as JsonArray)?.FirstOrDefault(k => (k?["chromas"] as JsonArray ?? []).Any(c => I(c, "id") == id && B(c, "unlocked")));
+        if (skin is null) return; // ana kostüm: korunacak renk yok
+        var stop = _color = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        _ = Task.Run(() => GuardColor(lcu, id, I(skin, "id"), stop.Token));
+    }
+
+    static async Task GuardColor(Lcu lcu, int id, int plain, CancellationToken ct)
+    {
+        try
+        {
+            double end = 0; long checkedAt = 0; int fixes = 0;
+            while (!ct.IsCancellationRequested)
+            {
+                double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                bool last = end > 0 && end - now < 2500;
+                if (!last || now - checkedAt > 500)
+                {
+                    if (await lcu.Get("/lol-champ-select/v1/session") is not { } s) return;
+                    var t = s["timer"]; var phase = S(t, "phase");
+                    if (phase == "GAME_STARTING") return;
+                    end = phase == "FINALIZATION" ? Num(t, "internalNowInEpochMs") + Num(t, "adjustedTimeLeftInPhase") : 0;
+                    checkedAt = (long)now;
+                    last = end > 0 && end - now < 2500;
+                }
+                int cur = I(await lcu.Get("/lol-champ-select/v1/session/my-selection"), "selectedSkinId");
+                if (cur != id)
+                {
+                    if (!last || cur != plain || ++fixes > 5) return; // seçimi sen değiştirdin
+                    await Selection(lcu, new JsonObject { ["selectedSkinId"] = id });
+                }
+                await Task.Delay(last ? 25 : 350, ct);
+            }
+        }
+        catch (Exception e) when (e is LcuException or HttpRequestException or OperationCanceledException or ObjectDisposedException or InvalidOperationException) { } // seçim bitti
     }
 
     static Task Selection(Lcu lcu, JsonObject body) => lcu.Send(HttpMethod.Patch, "/lol-champ-select/v1/session/my-selection", body);

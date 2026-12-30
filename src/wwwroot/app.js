@@ -388,19 +388,22 @@ function renderPlay(usable) {
 const LEVELS = ['Çok kolay', 'Kolay', 'Orta'], LANES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 let botLevel = 1, botEdit = null;
 const pips = n => `<span class="pips" role="img" aria-label="${LEVELS[n] || ''}">${LEVELS.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
-const botRow = L => `<div class="bots" data-k="bots"><h2>Rakip botlar</h2><div>${LANES.map(pos => {
-  const b = (L.bots || []).find(x => x.pos === pos);
-  return `<button class="bot ${b ? 'full' : ''}" data-k="b${pos}" data-bot="${pos}" aria-label="${POS[pos]}: ${b ? esc(by.champ[b.champion]?.name) : 'bot ekle'}"><span class="face">${b ? champImg(b.champion) : '<i>+</i>'}</span><span class="lane">${roleImg(pos, !!b)}</span>${b ? pips(b.level) : ''}</button>`;
-}).join('')}</div></div>`;
+const botRow = L => {
+  const bots = (L.bots || []).slice().sort((a, b) => LANES.indexOf(a.pos) - LANES.indexOf(b.pos));
+  return `<div class="bots" data-k="bots"><h2>Rakip botlar</h2><div>${Array.from({ length: 5 }, (_, i) => bots[i]).map((b, i) =>
+    `<button class="bot ${b ? 'full' : ''}" data-k="${b ? b.id : 'e' + i}" data-bot="${b ? b.id : 'new'}" aria-label="${b ? `${esc(by.champ[b.champion]?.name)}, ${POS[b.pos] || ''}` : 'Bot ekle'}"><span class="face">${b ? champImg(b.champion) : '<i>+</i>'}</span>${b ? `<span class="lane">${POS[b.pos] ? roleImg(b.pos, true) : ''}</span>${pips(b.level)}` : ''}</button>`).join('')}</div></div>`;
+};
+const botSeg = () => `<div class="seg lanes" data-k="lanes">${LANES.map(p => `<button class="${p === botEdit.pos ? 'on' : ''}" data-lane="${p}" aria-label="${POS[p]}">${roleImg(p, p === botEdit.pos)}</button>`).join('')}</div>
+  <div class="seg" data-k="levels">${LEVELS.map((t, i) => `<button class="${i === botLevel ? 'on' : ''}" data-level="${i}">${t}</button>`).join('')}</div>`;
 const botGrid = v => D.champions.filter(x => (!S.lobby?.botIds || S.lobby.botIds.includes(x.id)) && x.id < 3000 && x.key.includes(norm(v))).map(x =>
   `<button class="champ ${botEdit?.champion === x.id ? 'on' : ''}" data-k="b${x.id}" data-botchamp="${x.id}"><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('');
-function botSheet(pos) {
-  const b = (S.lobby?.bots || []).find(x => x.pos === pos);
-  botEdit = b ? { ...b } : { pos, champion: 0, id: '' };
+function botSheet(id) {
+  const all = S.lobby?.bots || [], b = all.find(x => x.id === id);
+  botEdit = b ? { ...b } : { id: '', champion: 0, pos: LANES.find(p => !all.some(x => x.pos === p)) || 'MIDDLE' };
   if (b?.level >= 0) botLevel = b.level;
-  sheet(`Rakip bot: ${POS[pos]}`, '', b ? [{ label: `${by.champ[b.champion]?.name || 'Bot'} çıksın`, red: true, run: () => act('unbot', { id: b.id }) }] : [],
-    `<div class="seg">${LEVELS.map((t, i) => `<button class="${i === botLevel ? 'on' : ''}" data-level="${i}">${t}</button>`).join('')}</div>
-    <input id="bq" type="search" placeholder="Şampiyon ara" aria-label="Şampiyon ara"><div class="grid pickgrid" id="bgrid">${botGrid('')}</div>`);
+  sheet(b ? by.champ[b.champion]?.name || 'Bot' : 'Rakip bot', '', b ? [{ label: 'Botu çıkar', red: true, run: () => act('unbot', { id: b.id }) }] : [],
+    `<div id="bseg"></div>${b ? '<button class="big" data-botsave>Kaydet</button>' : ''}<input id="bq" type="search" placeholder="Şampiyon ara" aria-label="Şampiyon ara"><div class="grid pickgrid" id="bgrid">${botGrid('')}</div>`);
+  put($('bseg'), botSeg());
 }
 const putBot = champion => act('bot', { id: botEdit.id, pos: botEdit.pos, champion, level: botLevel });
 let roleSlot = 'first', playBar = '';
@@ -624,12 +627,10 @@ $('sheet').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (e.target === $('sheet') || b?.dataset.close !== undefined) return closeSheet();
   if (b?.dataset.opt) { const run = sheetActions[+b.dataset.opt].run; const v = $('name')?.value; closeSheet(); run(v); }
-  if (b?.dataset.level) {
-    botLevel = +b.dataset.level;
-    if (botEdit.id) { closeSheet(); return putBot(botEdit.champion); } // duran botun zorluğu hemen değişir
-    for (const x of b.parentNode.children) x.classList.toggle('on', x === b);
-  }
+  if (b?.dataset.level) { botLevel = +b.dataset.level; put($('bseg'), botSeg()); }
+  if (b?.dataset.lane) { botEdit.pos = b.dataset.lane; put($('bseg'), botSeg()); }
   if (b?.dataset.botchamp) { closeSheet(); putBot(+b.dataset.botchamp); }
+  if (b?.dataset.botsave !== undefined) { closeSheet(); putBot(botEdit.champion); }
   if (b?.dataset.runechamp) { runeChamp = +b.dataset.runechamp; draft = null; dirty = false; closeSheet(); render(); }
 });
 $('sheet').addEventListener('input', e => { if (e.target.id === 'rq') put($('rgrid'), champGrid(e.target.value)); if (e.target.id === 'bq') put($('bgrid'), botGrid(e.target.value)); });
