@@ -9,7 +9,7 @@ class H(BaseHTTPRequestHandler):
         print(self.command, self.path, code, flush=True)
     def do_GET(self):
         p = self.path.split("?")[0]
-        if p == "/api/hello": return self.reply(200, b'{"app":"lol-on-toilet"}')
+        if p == "/api/hello": return self.reply(200, b'{"app":"league-away"}')
         if p == "/api/static": return self.reply(200, b'{"data":null,"presets":[]}')
         f = WEB / ("index.html" if p == "/" else p.lstrip("/"))
         return self.reply(200, f.read_bytes(), TYPES[f.suffix]) if f.parent == WEB and f.is_file() else self.reply(404)

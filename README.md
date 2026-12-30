@@ -1,9 +1,9 @@
-# LoL On Toilet
+# League Away
 
 Telefondan LoL istemcisini yönet: sıra başlat, maçı kabul et, yasakla/seç, rünü tek tek diz, kostüm, renk ve büyü seç.
 
 ## Kullanım
-1. Bilgisayarda `dist/LoLOnToilet.exe` dosyasını aç (LoL'den önce ya da sonra fark etmez).
+1. Bilgisayarda `dist/LeagueAway.exe` dosyasını aç (LoL'den önce ya da sonra fark etmez).
 2. Sorarsa "Güvenlik duvarına izin ver" düğmesine bas.
 3. Telefonu aynı Wi-Fi'a bağla, telefondaki uygulamayı aç. Penceredeki QR'ı okut ya da 6 haneli kodu gir. Bir kez yapman yeterli.
 

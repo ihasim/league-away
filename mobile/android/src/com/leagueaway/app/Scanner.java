@@ -1,4 +1,4 @@
-package com.lolontoilet.app;
+package com.leagueaway.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

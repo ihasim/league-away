@@ -20,7 +20,7 @@ static class Program
     {
         ApplicationConfiguration.Initialize();
         using var mutex = new Mutex(true, "LoLOnToilet-" + (Environment.GetEnvironmentVariable("LOT_DATA")?.GetHashCode(StringComparison.Ordinal) is null ? "main" : "test"), out var first);
-        if (!first) { MessageBox.Show("LoL Away zaten açık. Saatin yanındaki simgelere bak.", "LoL Away"); return; }
+        if (!first) { MessageBox.Show("League Away zaten açık. Saatin yanındaki simgelere bak.", "League Away"); return; }
 
         var store = new Store();
         var hub = new Hub(store);
@@ -34,7 +34,7 @@ static class Program
             try { candidate.StartAsync().GetAwaiter().GetResult(); app = candidate; break; }
             catch (IOException) { ((IDisposable)candidate).Dispose(); }
         }
-        if (app is null) { MessageBox.Show($"{store.Port}-{port - 1} arası portların hepsi dolu.", "LoL Away"); return; }
+        if (app is null) { MessageBox.Show($"{store.Port}-{port - 1} arası portların hepsi dolu.", "League Away"); return; }
 
         var loop = Task.Run(() => hub.Run(stop.Token));
         Application.Run(new MainForm(store, hub, port));
@@ -77,7 +77,7 @@ static class Program
             return Results.NoContent();
         });
         // Telefon uygulaması ağı tararken programı buradan tanır.
-        app.MapGet("/api/hello", () => Results.Json(new { app = "lol-on-toilet" }));
+        app.MapGet("/api/hello", () => Results.Json(new { app = "league-away" }));
         app.MapPost("/api/code", async (HttpContext c) =>
         {
             var body = await Body(c);

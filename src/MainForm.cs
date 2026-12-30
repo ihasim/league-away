@@ -16,7 +16,7 @@ namespace LoLOnToilet;
 /// </summary>
 sealed class MainForm : Form
 {
-    const string Rule = "LoL On Toilet", Origin = "https://panel.local/";
+    const string Rule = "League Away", Origin = "https://panel.local/";
     readonly Store _store; readonly Hub _hub; readonly int _port;
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(9, 14, 23) };
     readonly NotifyIcon _tray;
@@ -27,18 +27,18 @@ sealed class MainForm : Form
     public MainForm(Store store, Hub hub, int port)
     {
         (_store, _hub, _port) = (store, hub, port);
-        Text = "LoL Away";
+        Text = "League Away";
         BackColor = Color.FromArgb(9, 14, 23);
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new(96, 96); ClientSize = new(940, 560);
-        using (var ms = new MemoryStream(Program.Resource("icon.png")))
-        using (var bmp = new Bitmap(ms)) Icon = Icon.FromHandle(new Bitmap(bmp, 32, 32).GetHicon());
+        using (var ms = new MemoryStream(Program.Resource("app.ico")))
+            Icon = new Icon(ms, 64, 64);
         Controls.Add(_web);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Göster", null, (_, _) => Reveal());
         menu.Items.Add("Çıkış", null, (_, _) => { _quit = true; Close(); });
-        _tray = new NotifyIcon { Icon = Icon, Text = "LoL Away", Visible = true, ContextMenuStrip = menu };
+        _tray = new NotifyIcon { Icon = new Icon(Icon, SystemInformation.SmallIconSize), Text = "League Away", Visible = true, ContextMenuStrip = menu };
         _tray.DoubleClick += (_, _) => Reveal();
 
         NetworkChange.NetworkAddressChanged += OnNetwork;
@@ -79,6 +79,7 @@ sealed class MainForm : Form
         var uri = new Uri(e.Request.Uri);
         (byte[] data, string type)? file = null;
         if (uri.AbsolutePath == "/") file = (Program.Resource("panel.html"), "text/html; charset=utf-8");
+        else if (uri.AbsolutePath == "/icon.png") file = (Program.Resource("icon.png"), "image/png");
         else if (uri.AbsolutePath == "/img" && uri.Query.StartsWith("?p=", StringComparison.Ordinal)) file = await _hub.Image(Uri.UnescapeDataString(uri.Query[3..]));
         e.Response = file is { } f
             ? env.CreateWebResourceResponse(new MemoryStream(f.data), 200, "OK", "Content-Type: " + f.type)
@@ -220,7 +221,7 @@ sealed class MainForm : Form
         {
             e.Cancel = true;
             Hide();
-            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "LoL Away açık", "Kapatmak için simgeye sağ tıkla.", ToolTipIcon.Info); }
+            if (!_told) { _told = true; _tray.ShowBalloonTip(4000, "League Away açık", "Kapatmak için simgeye sağ tıkla.", ToolTipIcon.Info); }
             return;
         }
         NetworkChange.NetworkAddressChanged -= OnNetwork;

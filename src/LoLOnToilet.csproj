@@ -3,8 +3,11 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
     <RootNamespace>LoLOnToilet</RootNamespace>
-    <AssemblyName>LoLOnToilet</AssemblyName>
-    <Version>0.10.0</Version>
+    <AssemblyName>LeagueAway</AssemblyName>
+    <Version>1.0.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>League Away</Product>
+    <AssemblyTitle>League Away</AssemblyTitle>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
@@ -19,6 +22,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <EmbeddedResource Include="app.ico" LogicalName="web/app.ico" />
     <EmbeddedResource Include="panel\panel.html" LogicalName="web/panel.html" />
     <EmbeddedResource Include="wwwroot\**" LogicalName="web/%(Filename)%(Extension)" />
   </ItemGroup>

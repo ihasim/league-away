@@ -179,7 +179,7 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
     private func isPc(_ host: String, _ timeout: TimeInterval) async -> Bool {
         if host.isEmpty { return false }
         let r = await request(host, "/api/hello", nil, timeout)
-        return r.code == 200 && String(decoding: r.data.prefix(200), as: UTF8.self).contains("lol-on-toilet")
+        return r.code == 200 && String(decoding: r.data.prefix(200), as: UTF8.self).contains("league-away")
     }
 
     /// Telefonun bulunduğu yerel ağdaki 254 adresi yoklar.

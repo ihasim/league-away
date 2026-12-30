@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.lolontoilet.app</string>
-<key>CFBundleName</key><string>LoL On Toilet</string>
-<key>CFBundleDisplayName</key><string>LoL On Toilet</string>
-<key>CFBundleExecutable</key><string>LoLOnToilet</string>
+<key>CFBundleIdentifier</key><string>com.leagueaway.app</string>
+<key>CFBundleName</key><string>League Away</string>
+<key>CFBundleDisplayName</key><string>League Away</string>
+<key>CFBundleExecutable</key><string>LeagueAway</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>CFBundleDevelopmentRegion</key><string>tr</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>MinimumOSVersion</key><string>15.0</string>

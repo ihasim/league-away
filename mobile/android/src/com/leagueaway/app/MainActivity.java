@@ -1,4 +1,4 @@
-package com.lolontoilet.app;
+package com.leagueaway.app;
 
 import android.Manifest;
 import android.app.Activity;
@@ -201,7 +201,7 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    static boolean isPc(String host, int timeout) { return !host.isEmpty() && request(host, "/api/hello", null, timeout).text.contains("lol-on-toilet"); }
+    static boolean isPc(String host, int timeout) { return !host.isEmpty() && request(host, "/api/hello", null, timeout).text.contains("league-away"); }
 
     /** Telefonun bulunduğu yerel ağdaki 254 adresi aynı anda yoklar. */
     static List<String> search() {

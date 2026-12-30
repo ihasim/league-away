@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><title>LoL Away</title>
+<html lang="tr"><head><meta charset="utf-8"><title>League Away</title>
 <style>
 :root{--bg:#090e17;--panel:#121b2a;--raise:#1c2839;--line:#2a3a50;--text:#f1ece0;--muted:#a3b0c2;--gold:#e2be74;--go:#36d6bd;--ease:cubic-bezier(.2,.8,.2,1)}
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -7,8 +7,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 body{display:grid;grid-template-columns:1fr 372px}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-#art{position:relative;overflow:hidden;background:radial-gradient(90% 80% at 30% 20%,#1d4468,#0c1626 75%)}
-#art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:in 1s both,drift 18s ease-in-out infinite alternate}
+#art{position:relative;overflow:hidden;background:radial-gradient(70% 62% at 50% 40%,#0a2a6e,#060d24 62%,var(--bg))}
+#logo{position:absolute;left:calc(50% - 178px);top:22px;width:356px;height:356px;-webkit-mask:radial-gradient(closest-side,#000 88%,transparent 101%);animation:in 1s both}
+#art img.champ{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:in 1s both,drift 18s ease-in-out infinite alternate}
 #art::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 55%,var(--bg)),linear-gradient(transparent 45%,rgba(9,14,23,.92))}
 #say{position:absolute;z-index:2;left:36px;bottom:32px;right:40px}
 #say h1{margin:0;font-size:44px;line-height:1.05;font-weight:750;letter-spacing:-.01em;text-shadow:0 3px 24px #000}
@@ -47,7 +48,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <body>
 <div class="drag"></div>
 <div class="win"><button id="min" aria-label="Küçült"><svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button id="close" aria-label="Kapat"><svg class="i" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
-<div id="art"><div id="say"><h1></h1><p></p></div></div>
+<div id="art"><img id="logo" src="/icon.png" alt=""><div id="say"><h1></h1><p></p></div></div>
 <div id="side">
   <button id="renew" title="Kodu yenile ve telefonları çıkar" aria-label="Kodu yenile ve telefonları çıkar"><svg class="i" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.300 6.300M20 5v6h-6"/></svg></button>
   <div class="view" id="pair"><div id="qr" role="img" aria-label="Bağlantı QR kodu"></div><div class="or">veya</div><div id="code"></div><p id="addr"></p></div>
@@ -57,20 +58,21 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 <script>
 'use strict';
 const $ = i => document.getElementById(i), send = m => chrome.webview.postMessage(m);
-const GM = '/lol-game-data/assets/content/src/leagueclient/gamemodeassets/';
 const PHASE = { Lobby: 'Lobi', Matchmaking: 'Maç aranıyor', ReadyCheck: 'Maç bulundu', ChampSelect: 'Şampiyon seçimi', GameStart: 'Oyunda', InProgress: 'Oyunda', Reconnect: 'Oyunda' };
 let last = {}, adding = false;
+// Solda uygulama simgesi durur; şampiyon seçilince görseli üstüne gelir.
 function art(champ) {
-  const p = champ ? `/lol-game-data/assets/v1/champion-splashes/${champ}/${champ}000.jpg` : GM + 'classic_sru/img/champ-select-planning-intro.jpg';
-  const i = new Image(); i.alt = '';
-  i.onload = () => { const old = $('art').querySelectorAll('img'); $('art').prepend(i); old.forEach(o => { $('art').append(o); o.animate([{ opacity: 1 }, { opacity: 0 }], 500).onfinish = () => o.remove(); }); };
-  i.src = '/img?p=' + encodeURIComponent(p);
+  const old = $('art').querySelectorAll('.champ'), drop = () => old.forEach(o => { o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }).onfinish = () => o.remove(); });
+  if (!champ) return drop();
+  const i = new Image(); i.alt = ''; i.className = 'champ';
+  i.onload = () => { if (last.champ !== champ) return; $('logo').after(i); drop(); };
+  i.src = '/img?p=' + encodeURIComponent(`/lol-game-data/assets/v1/champion-splashes/${champ}/${champ}000.jpg`);
 }
 chrome.webview.addEventListener('message', e => {
   const s = e.data;
-  if (s.champ !== last.champ || s.lol !== last.lol) art(s.champ);
+  const turn = s.champ !== last.champ;
   $('say').className = s.lol ? 'on' : '';
-  $('say').querySelector('h1').textContent = s.name || 'LoL Away';
+  $('say').querySelector('h1').textContent = s.name || 'League Away';
   $('say').querySelector('p').textContent = s.lol ? PHASE[s.phase] || 'LoL bağlı' : 'LoL kapalı';
   if (s.qr !== last.qr) $('qr').innerHTML = s.qr;
   if (s.code !== last.code) $('code').innerHTML = [...s.code].map((c, i) => `<span style="animation-delay:${i * 45}ms">${c}</span>`).join('');
@@ -78,7 +80,7 @@ chrome.webview.addEventListener('message', e => {
   if (s.phones !== last.phones) adding = false;
   $('phones').querySelector('h2').textContent = s.phones > 1 ? s.phones + ' telefon bağlı' : 'Telefon bağlı';
   $('wall').hidden = s.wall;
-  last = s; swap();
+  last = s; swap(); if (turn) art(s.champ);
 });
 function swap() { const linked = last.phones > 0 && !adding; $('pair').hidden = linked; $('phones').hidden = !linked; }
 $('more').onclick = () => { adding = true; swap(); };

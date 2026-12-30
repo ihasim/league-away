@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -eu
-A=com.lolontoilet.app
+A=com.leagueaway.app
 # Ekrandaki öğenin ortasına dokunur; konumu uygulamanın kendisinden okunur.
 tap() { # desen, bulunamazsa x y
   local b; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   b=$(adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n' | grep -E "$1" | grep -oE 'bounds="[^"]+"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ') || true
   if [ -n "$b" ]; then set -- $b; echo "tap $((($1+$3)/2)) $((($2+$4)/2))"; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); else echo "yedek $2 $3"; adb shell input tap $2 $3; fi
 }
-adb install -r mobile/android/out/LoLOnToilet.apk
+adb install -r mobile/android/out/LeagueAway.apk
 adb shell pm grant $A android.permission.CAMERA
 adb shell am start -W -n $A/.MainActivity; sleep 10
 adb exec-out screencap -p > android-1-kod.png

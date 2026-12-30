@@ -242,8 +242,8 @@ let lastTab = '';
 const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt="${esc(by.champ[id]?.name)}" loading="lazy">`;
 
 // Ad yazısı: hazır font değil, kendi çizdiğimiz harfler.
-const LOGO = `<svg viewBox="0 0 184 47" role="img" aria-label="LoL Away"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="38"><stop stop-color="#fff0c4"/><stop offset=".55" stop-color="#ecc06a"/><stop offset="1" stop-color="#c98a35"/></linearGradient></defs>
-  <g stroke="url(#lg)"><path d="M5 5V34H19M47 5V34H61"/><circle cx="32" cy="25" r="8.500"/></g><g stroke="#f4efff"><path d="M74 34L86 5L98 34M105 16.500L111 34L118 18L125 34L131 16.500M155 16.500V34M163 16.500L171.500 34M180 16.500L168 43.500"/><circle cx="146.500" cy="25" r="8.500"/></g><path class="gem" d="M86 21.500l3.600 5-3.600 5-3.600-5z"/></svg>`;
+const LOGO = `<svg viewBox="0 0 256 47" role="img" aria-label="League Away"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="38"><stop stop-color="#fff0c4"/><stop offset=".55" stop-color="#ecc06a"/><stop offset="1" stop-color="#c98a35"/></linearGradient></defs>
+  <g stroke="url(#lg)"><path d="M5 5V34H19M23.500 25H40.500A8.500 8.500 0 1 0 38 31M62 16.500V34M84 16.500V35a8 8 0 0 1-15 3.500M92 16.500V26a7.500 7.500 0 0 0 15 0M107 16.500V34M115 25H132A8.500 8.500 0 1 0 129.500 31"/><circle cx="53.500" cy="25" r="8.500"/><circle cx="75.500" cy="25" r="8.500"/></g><g transform="translate(72)"><g stroke="#f4efff"><path d="M74 34L86 5L98 34M105 16.500L111 34L118 18L125 34L131 16.500M155 16.500V34M163 16.500L171.500 34M180 16.500L168 43.500"/><circle cx="146.500" cy="25" r="8.500"/></g><path class="gem" d="M86 21.500l3.600 5-3.600 5-3.600-5z"/></g></svg>`;
 function render() {
   const c = cs();
   const usable = online && !needPair;
