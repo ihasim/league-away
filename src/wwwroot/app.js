@@ -279,8 +279,8 @@ function render() {
   }
 }
 
-/** Bu takımdan, son 10 maçta da seninle oynamış olanlar. */
-const knownRows = list => list?.length ? `<div class="known" data-k="known">${list.map(p => `<button data-k="${esc(p.name)}" data-view="${p.game}">${p.champion ? champImg(p.champion) : ''}<b>${esc(p.name)}</b><span>${p.ago === 1 ? 'önceki maçta' : p.ago + ' maç önce'} takımındaydı</span></button>`).join('')}</div>` : '';
+/** Bu maçta olup son 10 maçta da karşılaştığın yabancılar; adın rengi şu anki tarafı. */
+const knownRows = list => list?.length ? `<div class="known" data-k="known">${list.map(p => `<button class="${p.side}" data-k="${esc(p.name)}" data-view="${p.game}">${p.champion ? champImg(p.champion) : ''}<b>${esc(p.name)}</b><span>${p.ago === 1 ? 'önceki maçta' : p.ago + ' maç önce'} ${p.mate ? 'takımındaydı' : 'rakibindi'}</span></button>`).join('')}</div>` : '';
 function inGame() {
   const g = S.game || {}, q = D?.queues.find(x => x.id === g.queueId);
   const mode = g.queueId === 3140 ? 'Antrenman modu' : g.queueId >= 3100 && g.queueId < 3200 ? 'Özel oyun' : q?.description || q?.name || '';

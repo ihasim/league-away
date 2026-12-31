@@ -24,7 +24,8 @@ var queues = new JsonArray(F("cd-queues.json").AsArray().Where(q => new[] { 400,
 var items = F("cd-items.json"); var invites = new JsonArray(); var closed = false; var junk = false;
 int[] cast = [103, 64, 86, 51, 412, 157, 11, 99, 22, 122];
 // Oyuncular her maçta yabancı; yalnızca bunlar tekrar ediyor (maç, sıra) -> kimlik.
-var again = new Dictionary<(int, int), string> { [(0, 1)] = "x1", [(3, 1)] = "x1", [(7, 3)] = "x3", [(1, 5)] = "x5", [(5, 2)] = "x2", [(11, 2)] = "x2", [(10, 4)] = "x4", [(4, 2)] = "p1" };
+var again = new Dictionary<(int, int), string> { [(0, 1)] = "x1", [(3, 1)] = "x1", [(7, 3)] = "x3", [(1, 5)] = "x5", [(5, 2)] = "x2", [(11, 2)] = "x2", [(10, 4)] = "x4", [(4, 2)] = "p1", [(2, 8)] = "x8", [(6, 4)] = "f71", [(8, 7)] = "x7" };
+var foes = new JsonArray();
 var team = new JsonArray(new JsonObject { ["puuid"] = "p0", ["championId"] = 64 });
 JsonObject Game(int n, bool all)
 {
@@ -116,7 +117,7 @@ app.Run(async c =>
                 session["timer"] = Timer("FINALIZATION", 4000);
                 _ = Task.Run(async () => { await Task.Delay(3800); int k = (int)Me()["selectedSkinId"]; Me()["selectedSkinId"] = 103027; await Task.Delay(200); log.Enqueue($"FLIP once={k} oyuna={(int)Me()["selectedSkinId"]}"); phase = "InProgress"; session = null; started = DateTime.UtcNow; });
                 break;
-            case "known": team = new JsonArray(new[] { ("p0", 64), ("x1", 103), ("x3", 51), ("x5", 157), ("x2", 86) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); break;
+            case "known": foes = new JsonArray(new[] { ("x8", 99), ("f71", 22), ("y1", 11) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); team = new JsonArray(new[] { ("p0", 64), ("x1", 103), ("x3", 51), ("x5", 157), ("x2", 86) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); break;
             case "friend": team = new JsonArray(new[] { ("p0", 64), ("p1", 103), ("x1", 51) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); break;
             case "home": phase = "None"; lobby = null; session = null; started = default; break;
             case "loading": phase = "InProgress"; session = null; started = default; break;
@@ -125,7 +126,7 @@ app.Run(async c =>
         await c.Response.WriteAsync(string.Join("\n", log)); return;
     }
     if (p == "/liveclientdata/activeplayername") { await c.Response.WriteAsync("\"Ben#TR1\""); return; }
-    if (p == "/liveclientdata/playerlist") { if (started == default) { c.Response.StatusCode = 404; return; } await c.Response.WriteAsync("""[{"riotId":"Biri#TR1","skinID":1,"team":"CHAOS"},{"riotId":"Ben#TR1","skinID":30,"team":"ORDER"},{"riotId":"Ada#TR1","skinID":0,"team":"ORDER"},{"riotId":"Mira#TR1","skinID":0,"team":"CHAOS"}]"""); return; }
+    if (p == "/liveclientdata/playerlist") { if (started == default) { c.Response.StatusCode = 404; return; } await c.Response.WriteAsync("""[{"riotId":"Biri#TR1","skinID":1,"team":"CHAOS"},{"riotId":"Ben#TR1","skinID":30,"team":"ORDER"},{"riotId":"Ada#TR1","skinID":0,"team":"ORDER"},{"riotId":"Poyraz#TR1","skinID":0,"team":"CHAOS"}]"""); return; }
     if (p == "/liveclientdata/gamestats") { if (started == default) { c.Response.StatusCode = 404; return; } await c.Response.WriteAsync($"{{\"gameTime\":{(DateTime.UtcNow - started).TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"); return; }
     if (closed) { c.Abort(); return; }
     if (c.Request.Headers.Authorization != basic) { c.Response.StatusCode = 401; return; }
@@ -231,7 +232,7 @@ app.Run(async c =>
             case "GET /lol-match-history/v1/products/lol/current-summoner/matches": res = new JsonObject { ["games"] = new JsonObject { ["games"] = new JsonArray(Enumerable.Range(0, 20).Select(i => (JsonNode)Game(i, false)).ToArray()) } }; break;
             case "POST /lol-lobby-team-builder/champ-select/v1/session/quit": if (session?["isCustomGame"] is null) Fail(400, "Current champ select does not allow quitting"); else { session = null; phase = "Lobby"; code = 204; } break;
             case "POST /process-control/v1/process/quit": closed = true; File.Delete(lockfile); code = 204; break;
-            case "GET /lol-gameflow/v1/session": res = new JsonObject { ["map"] = new JsonObject { ["name"] = "Sihirdar Vadisi", ["gameMode"] = "CLASSIC", ["assets"] = new JsonObject { ["ready-check-background"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/ready-check-background.png", ["game-select-icon-hover"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/game-select-icon-hover.png", ["game-select-icon-default"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/game-select-icon-default.png" } }, ["gameData"] = new JsonObject { ["queue"] = new JsonObject { ["id"] = 450, ["type"] = "RANKED_SOLO_5x5", ["numPlayersPerTeam"] = 5 }, ["teamOne"] = new JsonArray(), ["teamTwo"] = team.DeepClone() } }; break;
+            case "GET /lol-gameflow/v1/session": res = new JsonObject { ["map"] = new JsonObject { ["name"] = "Sihirdar Vadisi", ["gameMode"] = "CLASSIC", ["assets"] = new JsonObject { ["ready-check-background"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/ready-check-background.png", ["game-select-icon-hover"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/game-select-icon-hover.png", ["game-select-icon-default"] = "lol-game-data/assets/content/src/leagueclient/gamemodeassets/classic_sru/img/game-select-icon-default.png" } }, ["gameData"] = new JsonObject { ["queue"] = new JsonObject { ["id"] = 450, ["type"] = "RANKED_SOLO_5x5", ["numPlayersPerTeam"] = 5 }, ["teamOne"] = foes.DeepClone(), ["teamTwo"] = team.DeepClone() } }; break;
             case "GET /lol-perks/v1/inventory": res = new JsonObject { ["canAddCustomPage"] = canAdd }; break;
             case "POST /lol-perks/v1/pages": if (!canAdd) { Fail(400, "Max pages reached"); break; } var np = body.DeepClone(); np["id"] = nextPage++; np["isEditable"] = true; np["isValid"] = true; np["current"] = false; pages.Add(np); res = np; break;
             case "PUT /lol-perks/v1/currentpage": foreach (var x in pages) x["current"] = (int)x["id"] == (int)body; code = 204; break;

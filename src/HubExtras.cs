@@ -237,18 +237,18 @@ public sealed partial class Hub
         };
     }
 
-    // ---------- tanıdık takım arkadaşları ----------
+    // ---------- tanıdık oyuncular ----------
     HashSet<string> _partyIds = [];    // son lobideki arkadaşlar; onları zaten tanıyorsun
     readonly object _knownGate = new();
     int _knownGame; bool _knownBusy, _knownDone; long _knownAsked;
     JsonArray? _known, _knownRows;
-    readonly Dictionary<long, List<(string id, string name)>> _oldMates = new();
+    readonly Dictionary<long, List<(string id, string name, bool mate)>> _oldPlayers = new();
 
     static bool IsPlayer(string puuid) => puuid.Any(c => c is not ('0' or '-')); // botların kimliği boş ya da sıfır
 
     void ForgetKnown() { lock (_knownGate) { _knownGame++; _known = _knownRows = null; _knownDone = _knownBusy = false; _knownAsked = 0; } }
 
-    /// <summary>Şu anki takımından, son 10 maçında da takımında oynamış olanlar. Arkada aranır, ana döngüyü bekletmez.</summary>
+    /// <summary>Bu maçta olup son 10 maçında da karşılaştığın yabancılar. Arkada aranır, ana döngüyü bekletmez.</summary>
     JsonArray? Known(Lcu lcu)
     {
         lock (_knownGate)
@@ -277,25 +277,29 @@ public sealed partial class Hub
     async Task<(JsonArray? list, bool done)> FindKnown(Lcu lcu, int game)
     {
         var my = await MyId(lcu);
+        if (await lcu.TryGet("/lol-chat/v1/friends") is not JsonArray pals) return (null, false); // arkadaş mı bilinmeden kimse gösterilmez
+        var skip = pals.Select(f => S(f, "puuid")).Concat(_partyIds).Append(my).ToHashSet();
         var data = (await lcu.TryGet("/lol-gameflow/v1/session"))?["gameData"];
-        var team = new[] { "teamOne", "teamTwo" }.Select(k => (data?[k] as JsonArray ?? []).ToList()).FirstOrDefault(t => t.Any(p => S(p, "puuid") == my)) ?? [];
-        var now = team.Where(p => S(p, "puuid") != my && IsPlayer(S(p, "puuid"))).DistinctBy(p => S(p, "puuid")).ToDictionary(p => S(p, "puuid"), p => I(p, "championId"));
+        var teams = new[] { "teamOne", "teamTwo" }.Select(k => (data?[k] as JsonArray ?? []).ToList()).ToList();
+        var now = new Dictionary<string, (int champion, string side)>();
+        if (teams.FirstOrDefault(t => t.Any(p => S(p, "puuid") == my)) is { } ours)
+            foreach (var t in teams) foreach (var p in t.Where(p => IsPlayer(S(p, "puuid")))) now[S(p, "puuid")] = (I(p, "championId"), t == ours ? "us" : "them");
 
-        // Oyun yüklenince takım listesi oyunun kendisinden de gelir; istemcinin vermediği oyuncular adıyla bulunur.
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); bool done = false;
+        // Oyun yüklenince oyuncular oyunun kendisinden de gelir; istemcinin vermedikleri adıyla bulunur.
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); bool done = false;
         try
         {
             var self = JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/activeplayername"))?.ToString();
             var all = JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/playerlist")) as JsonArray ?? [];
             if (all.FirstOrDefault(p => S(p, "riotId") == self || S(p, "summonerName") == self) is { } me)
             {
-                names.UnionWith(all.Where(p => p != me && !B(p, "isBot") && S(p, "team") == S(me, "team")).Select(p => S(p, "riotId")).Where(n => n.Contains('#')));
+                foreach (var p in all.Where(p => p != me && !B(p, "isBot") && S(p, "riotId").Contains('#'))) names[S(p, "riotId")] = S(p, "team") == S(me, "team") ? "us" : "them";
                 done = true;
             }
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException) { } // daha yükleniyor
-        if (now.Count > 4 || names.Count > 4) return (null, true); // Arena: takım bilgisi ikişerli gruplara ayrılmıyor
         if (now.Count == 0 && names.Count == 0) return (null, done);
+        bool arena = now.Values.Count(p => p.side == "us") > 5 || names.Values.Count(s => s == "us") > 4; // ikişerli gruplar ayrı verilmiyor
 
         JsonArray? rows; lock (_knownGate) rows = _knownRows;
         if (rows is null)
@@ -303,28 +307,31 @@ public sealed partial class Hub
             rows = await History(lcu);
             lock (_knownGate) if (game == _knownGame) _knownRows = rows;
         }
-        var list = new JsonArray(); var seen = new HashSet<string>();
+        var list = new List<JsonObject>();
         for (int i = 0; i < Math.Min(10, rows.Count); i++)
         {
             long id = (long)Num(rows[i], "id");
-            foreach (var (who, name) in await OldMates(lcu, id, my))
-                if ((now.ContainsKey(who) || names.Contains(name)) && !_partyIds.Contains(who) && seen.Add(who))
-                    list.Add(new JsonObject { ["name"] = name.Split('#')[0], ["champion"] = now.GetValueOrDefault(who), ["ago"] = i + 1, ["game"] = id });
+            foreach (var (who, name, mate) in await OldPlayers(lcu, id, my))
+            {
+                var there = now.TryGetValue(who, out var p);
+                if (!there && !names.ContainsKey(name) || !skip.Add(who)) continue;
+                list.Add(new JsonObject { ["name"] = name.Split('#')[0], ["champion"] = p.champion, ["side"] = arena ? "" : there ? p.side : names[name], ["ago"] = i + 1, ["mate"] = mate, ["game"] = id });
+            }
         }
-        return (list, done);
+        return (new JsonArray(list.OrderBy(p => S(p, "side") == "them").ToArray<JsonNode>()), done); // önce takımındakiler
     }
 
-    /// <summary>Eski bir maçta benimle aynı takımda olanlar.</summary>
-    async Task<List<(string id, string name)>> OldMates(Lcu lcu, long id, string my)
+    /// <summary>Eski bir maçtaki öbür oyuncular ve benimle aynı takımda olup olmadıkları.</summary>
+    async Task<List<(string id, string name, bool mate)>> OldPlayers(Lcu lcu, long id, string my)
     {
-        lock (_oldMates) if (_oldMates.TryGetValue(id, out var had)) return had;
+        lock (_oldPlayers) if (_oldPlayers.TryGetValue(id, out var had)) return had;
         var g = await lcu.TryGet("/lol-match-history/v1/games/" + id);
         if (Mine(g, my) is not { } me) return [];
         int Team(JsonNode? p) => I(p?["stats"], "playerSubteamId") is > 0 and var t ? t : I(p, "teamId");
         var mates = (g!["participants"] as JsonArray ?? []).Where(p => Team(p) == Team(me)).Select(p => I(p, "participantId")).ToHashSet();
-        var list = (g["participantIdentities"] as JsonArray ?? []).Where(p => mates.Contains(I(p, "participantId"))).Select(p => p!["player"])
-            .Where(p => S(p, "puuid") != my && IsPlayer(S(p, "puuid"))).Select(p => (S(p, "puuid"), S(p, "gameName") + "#" + S(p, "tagLine"))).ToList();
-        lock (_oldMates) { if (_oldMates.Count > 60) _oldMates.Clear(); _oldMates[id] = list; }
+        var list = (g["participantIdentities"] as JsonArray ?? []).Select(p => (who: p!["player"], mate: mates.Contains(I(p, "participantId"))))
+            .Where(p => S(p.who, "puuid") != my && IsPlayer(S(p.who, "puuid"))).Select(p => (S(p.who, "puuid"), S(p.who, "gameName") + "#" + S(p.who, "tagLine"), p.mate)).ToList();
+        lock (_oldPlayers) { if (_oldPlayers.Count > 60) _oldPlayers.Clear(); _oldPlayers[id] = list; }
         return list;
     }
 
