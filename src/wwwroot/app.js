@@ -39,14 +39,19 @@ function showPing() {
   el.textContent = ms ? (ms > 999 ? '999+' : ms) + ' ms' : '';
   el.className = ms > 250 ? 'bad' : ms > 100 ? 'mid' : '';
 }
+// Yanıtsız kalan istek ekranı kilitlemesin: süresi dolunca bırakılır.
+function send(url, body, ms = 10000) {
+  const stop = new AbortController(); setTimeout(() => stop.abort(), ms);
+  return fetch(url, body === undefined ? { signal: stop.signal } : { method: 'POST', body: JSON.stringify(body), signal: stop.signal });
+}
 async function pair() {
   const token = location.hash.slice(1);
   if (!token) return false;
-  const r = await fetch('/api/pair', { method: 'POST', body: JSON.stringify({ token }) });
+  const r = await send('/api/pair', { token }, 5000);
   return r.ok;
 }
 async function loadStatic() {
-  const r = await fetch('/api/static');
+  const r = await send('/api/static');
   if (r.status === 401) return 401;
   const j = await r.json();
   presets = j.presets || [];
@@ -70,6 +75,7 @@ async function connect() {
     mine.onopen = () => { if (mine !== ws) return mine.close(); online = true; lastMsg = Date.now(); asked = []; pings = []; render(); ask(); };
     mine.onmessage = e => { if (mine === ws) onMessage(JSON.parse(e.data)); };
     mine.onclose = () => { if (mine === ws) lost(); };
+    setTimeout(() => { if (mine === ws && mine.readyState === 0) { ws = null; mine.close(); lost(); } }, 5000);
   } catch { lost(); }
 }
 function lost() {
@@ -112,10 +118,11 @@ function transition(old) {
   if (S.lobby || ['GameStart', 'InProgress', 'ChampSelect'].includes(S.phase)) homeTab = 0, pageTops = [0, 0, 0]; // dönünce ana sayfadan başla
   if (S.invites?.some(i => !old.invites?.some(o => o.id === i.id))) buzz([200, 100, 200]);
   if (!now && was) { tab = 'play'; closeSheet(); }
+  if (picked && now?.selected === picked) picked = 0; // LoL aldı; bundan sonra bilgisayardaki değişiklik de görünsün
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
   if (now.mode !== pickedMode) {
     picked = 0; pickedMode = now.mode; board = false;
-    if (now.mode === 'ban' || now.mode === 'pick') { buzz([200, 100, 200]); tab = 'champs'; $('q').value = ''; }
+    if (now.mode === 'ban' || now.mode === 'pick') { buzz([200, 100, 200]); tab = 'champs'; $('q').value = ''; document.querySelector('.reveal')?.remove(); }
   }
   if (was) reveals(was, now);
   if (incoming(now) && !incoming(was)) buzz([200, 100, 200]);
@@ -128,13 +135,14 @@ let chain = Promise.resolve(), locking = false;
 function act(name, body = {}, ok) {
   const run = async () => {
     try {
-      const r = await fetch('/api/do/' + name, { method: 'POST', body: JSON.stringify(body) });
+      const r = await send('/api/do/' + name, body, name === 'dodge' ? 45000 : 10000);
       const j = await r.json().catch(() => null);
       if (!r.ok) { if (r.status !== 507) toast(j?.error || 'Olmadı, tekrar dene.', true); return { error: r.status }; }
       if (ok) toast(ok);
       return { data: j };
     } catch { toast('Bilgisayara ulaşılamadı.', true); return { error: 0 }; }
   };
+  if (name === 'accept' || name === 'decline') return run(); // süreli: önceki işin bitmesini beklemez
   return chain = chain.then(run);
 }
 async function lockIn(c) {
@@ -168,7 +176,7 @@ function reveals(was, now) {
   if (!revealing) nextReveal();
 }
 function nextReveal() {
-  const r = cs() && revealQ.shift();
+  const c = cs(), r = c && c.mode !== 'ban' && c.mode !== 'pick' && revealQ.shift(); // sıra sendeyken listenin üstünü kapatma
   revealing = !!r;
   if (!r) { revealQ = []; return; }
   if (document.getElementById('lockfx')) { revealQ.unshift(r); return void setTimeout(nextReveal, 400); }
@@ -373,7 +381,8 @@ async function readyPlay() {
   while (S?.phase === 'ReadyCheck' && (el = $('mr'))) {
     const now = performance.now(), a = S.ready?.playerResponse, open = !S.ready || S.ready.state === 'InProgress';
     // Süre LoL'ün saatinden akar; ekran geç açılsa da kalan süreden başlar, geri sıçramaz.
-    gone = Math.max(gone, (S.ready?.timer || 0) + (now - receivedAt) / 1000);
+    const real = (S.ready?.timer || 0) + (now - receivedAt) / 1000;
+    gone = Math.max(real, Math.min(gone, real + 1)); // bir saniyeden çok geriye düştüyse bu yeni bir karşılaşmadır
     const left = Math.max(0, READY_SEC - gone), n = String(Math.ceil(left));
     const m = a === 'Declined' ? 'declined' : a === 'Accepted' ? (S.ready.state === 'EveryoneReady' ? 'ready' : 'accepted')
       : gone > READY_SEC + 1.5 ? 'expired' : left <= 3 ? 'urgent' : now - from < 1100 ? 'reveal' : 'count'; // LoL biraz geç kapatabiliyor, tuşlar o ana dek açık kalsın
@@ -499,7 +508,7 @@ function queues() {
 let view = '', hist = null, games = {}, shownPl = -1, listAt = 0; // view: '' ana ekran, 'history' liste, sayı ise o maç
 async function read(name, body = {}) {
   try {
-    const r = await fetch('/api/do/' + name, { method: 'POST', body: JSON.stringify(body) }), j = await r.json().catch(() => null);
+    const r = await send('/api/do/' + name, body, 15000), j = await r.json().catch(() => null);
     return r.ok ? j : { error: j?.error || 'Olmadı, tekrar dene.' };
   } catch { return { error: 'Bilgisayara ulaşılamadı.' }; }
 }
@@ -630,11 +639,12 @@ document.addEventListener('keydown', e => { if (e.target.id === 'msg' && e.key =
 document.addEventListener('pointerdown', e => { if (e.target.closest('[data-say]')) e.preventDefault(); }); // klavye kapanmasın
 // iPhone klavyeyi sayfanın üstüne bindiriyor; sohbet klavyenin üstünde kalan yere sığsın.
 window.visualViewport?.addEventListener('resize', () => {
-  const v = window.visualViewport, on = !!$('msg'), open = on && v.scale < 1.05 && innerHeight - v.height > 100;
+  const v = window.visualViewport, on = !!$('msg'), open = on && v.scale < 1.05 && document.documentElement.clientHeight - v.height > 100; // innerHeight iPhone uygulamasında klavyeyle küçülüyor
   document.body.style.height = open ? v.height + 'px' : ''; document.body.classList.toggle('kb', open || on && document.activeElement?.id === 'msg');
   if (open) scrollTo(0, 0);
   if (on) { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }
 });
+window.visualViewport?.addEventListener('scroll', () => { if (document.body.style.height && scrollY > 0) scrollTo(0, 0); }); // iPhone sayfayı yukarı itmesin, başlık görünür kalsın
 document.addEventListener('focusout', e => { if (e.target.id === 'msg') document.body.classList.remove('kb'); });
 // ---------- ana sayfa, profil ve sohbet sekmeleri ----------
 let homeTab = 0, pagerEl = null, histAt = 0, dockSmall = false; // homeTab: 0 ana sayfa, 1 profil, 2 sohbet
@@ -737,7 +747,7 @@ function renderChamps(c) {
   const list = D.champions.filter(x => pool.has(x.id) || (!ban && (bans.has(x.id) || taken.has(x.id)) && q)).filter(x => !q || x.key.split(' ').some(k => k.includes(q)));
   put($('grid'), list.map((x, i) => `<button class="champ ${x.id === sel ? 'on' : ''}" data-k="c${x.id}" style="--i:${Math.min(i, 30)}" data-champ="${x.id}" ${bans.has(x.id) || taken.has(x.id) ? 'disabled' : ''}><span class="pic">${champImg(x.id)}</span><span class="n">${esc(x.name)}</span></button>`).join('')
     || '<p class="muted" style="grid-column:1/-1">Bu isimde seçilebilir şampiyon yok.</p>');
-  const n = by.champ[sel]?.name;
+  const n = bans.has(sel) || taken.has(sel) ? '' : by.champ[sel]?.name;
   if (ban) put($('bar'), `<button class="big red" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Yasaklanıyor…' : n ? esc(n) + ' yasakla' : 'Yasaklanacak şampiyonu seç'}</button>`);
   else if (c.mode === 'pick') put($('bar'), `<button class="big" data-lock ${n && !locking ? '' : 'disabled'}>${locking ? 'Kilitleniyor…' : n ? esc(n) + ' kilitle' : 'Şampiyon seç'}</button>`);
   else put($('bar'), '');
@@ -762,7 +772,7 @@ const same = (a, b) => a.primary === b.primary && a.sub === b.sub && [...a.perks
 const pageSrc = p => ({ primary: p.primaryStyleId, sub: p.subStyleId, perks: p.selectedPerkIds });
 
 function ensureDraft(c) {
-  const champ = c ? (c.champion || c.selected || 0) : runeChamp;
+  const champ = c ? c.champion || (c.mode === 'ban' ? c.myTeam.find(p => p.me)?.intent : c.selected) || 0 : runeChamp; // yasaklanacak şampiyonun rünü değil
   if (c && champ !== runeChamp) { runeChamp = champ; if (!dirty || presets.some(p => p.champion === champ)) draft = null; }
   if (draft && by.style[draft.primary]) return;
   dirty = false;
@@ -776,7 +786,7 @@ async function loadSuggestions(c) {
   suggestKey = key; suggestions = [];
   if (!c?.position || !runeChamp) return;
   try {
-    const r = await fetch('/api/do/suggest', { method: 'POST', body: JSON.stringify({ champion: runeChamp, position: c.position }) });
+    const r = await send('/api/do/suggest', { champion: runeChamp, position: c.position });
     if (r.ok && key === suggestKey) { suggestions = (await r.json() || []).filter(s => by.style[s.primary] && by.style[s.sub]); render(); }
   } catch { /* öneri şart değil */ }
 }
@@ -909,7 +919,7 @@ document.body.addEventListener('input', async e => {
   const v = e.target.value = e.target.value.replace(/\D/g, '');
   if (v.length !== 6) return;
   try {
-    const r = await fetch('/api/code', { method: 'POST', body: JSON.stringify({ code: v }) });
+    const r = await send('/api/code', { code: v });
     if (!r.ok) { e.target.value = ''; return toast('Kod yanlış. Bilgisayardaki güncel koda bak.', true); }
     location.hash = (await r.json()).token; // değişince connect() çalışır
   } catch { toast('Bilgisayara ulaşılamadı.', true); }
@@ -927,7 +937,7 @@ document.body.addEventListener('click', async e => {
   if (d.pl) { const g = games[view], cur = shownPl < 0 ? g.players.findIndex(p => p.me) : shownPl; shownPl = cur === +d.pl ? 99 : +d.pl; return render(); }
   if (d.say !== undefined) return say();
   if (d.home) return goHome(+d.home);
-  if (d.auto !== undefined) { S.auto = !S.auto; render(); return act('auto', { on: S.auto }); }
+  if (d.auto !== undefined) { const was = !!S.auto; S.auto = !was; render(); const r = await act('auto', { on: !was }); if (r.error !== undefined) { S.auto = was; render(); } return; }
   if (d.inv) return act(d.yes !== undefined ? 'invite-accept' : 'invite-decline', { id: d.inv });
   if (d.dodge !== undefined && c) return sheet('Seçimden çıkılsın mı?', c.custom ? '' : 'LoL kapanıp yeniden açılır. Sıra cezası alırsın, derecelide LP de düşer.',
     [{ label: 'Seçimden çık', red: true, run: () => { if (cs()) { toast('Çıkılıyor'); act('dodge'); } } }]);

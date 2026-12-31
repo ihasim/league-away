@@ -48,7 +48,7 @@ public sealed partial class Hub(Store store)
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-            catch (Exception e) when (e is HttpRequestException or LcuException or OperationCanceledException or JsonException or InvalidOperationException) { }
+            catch (Exception) { } // döngü ne olursa olsun yaşar (ör. önbellek dosyasını o an başka bir program tutuyor); durursa telefon donar
             _lcu = null;
             _skinsFor = 0; _skins = null;
             await Publish(Reopening ? """{"connected":false,"phase":"None","reopening":true}""" : """{"connected":false,"phase":"None"}""");

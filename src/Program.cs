@@ -32,7 +32,7 @@ static class Program
         {
             var candidate = Build(store, hub, port);
             try { candidate.StartAsync().GetAwaiter().GetResult(); app = candidate; break; }
-            catch (IOException) { ((IDisposable)candidate).Dispose(); }
+            catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException) { ((IDisposable)candidate).Dispose(); } // dolu ya da Windows'un ayırdığı port
         }
         if (app is null) { MessageBox.Show($"{store.Port}-{port - 1} arası portların hepsi dolu.", "League Away"); return; }
 
@@ -64,7 +64,7 @@ static class Program
             var origin = c.Request.Headers.Origin.ToString();
             if (origin.Length > 0 && origin != "http://" + c.Request.Host) { c.Response.StatusCode = 403; return; }
             var p = c.Request.Path;
-            bool open = p == "/api/pair" || p == "/api/code" || p == "/api/hello" || !(p.StartsWithSegments("/api") || p == "/img" || p == "/ws");
+            bool open = p == "/api/pair" || p == "/api/code" || p == "/api/hello" || !(p.StartsWithSegments("/api") || p.StartsWithSegments("/img") || p.StartsWithSegments("/ws")); // "/ws/" da aynı kapı
             if (!open && !Authed(c)) { c.Response.StatusCode = 401; return; }
             await next();
         });
