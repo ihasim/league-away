@@ -58,8 +58,10 @@ cat > "$T/export.plist" <<P
 P
 xcodebuild -exportArchive -archivePath "$T/LeagueAway.xcarchive" -exportOptionsPlist "$T/export.plist" -exportPath "$T/cikti"
 
+# Dosya adı uygulamanın görünen adından gelir ("League Away.ipa").
+IPA="$(find "$T/cikti" -maxdepth 1 -name "*.ipa" -print -quit)"; [ -f "$IPA" ] || die "İmzalı ipa oluşmadı"
 mkdir -p "$KEYS"; printf '%s\n' "$ASC_KEY" > "$KEYS/AuthKey_$ASC_KEY_ID.p8"
 # altool bazı hatalarda da 0 döndürebiliyor; başarı yazısı aranır.
-xcrun altool --upload-app -f "$T/cikti/LeagueAway.ipa" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$T/yukleme.txt" || die "TestFlight yüklemesi başarısız"
+xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$T/yukleme.txt" || die "TestFlight yüklemesi başarısız"
 grep -qiE "No errors uploading|UPLOAD SUCCEEDED" "$T/yukleme.txt" || die "Yükleme sonucu doğrulanamadı, App Store Connect'e bak"
 echo "TestFlight'a yüklendi: $VER. Apple'ın işlemesi biraz sürer."
