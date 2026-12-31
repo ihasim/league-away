@@ -16,7 +16,7 @@ League of Legends istemcini telefonundan yönet.
 - Mod seç, sıraya gir, maçı kabul et
 - Arkadaşlarını davet et, gelen davete telefondan katıl
 - Antrenman kur, bot ekle
-- Maç bulununca otomatik kabul
+- Maçı otomatik kabul et ya da telefonun kilitliyken gelen bildirimden yanıtla
 - Son 20 maçın ve ayrıntıları
 - Şampiyon yasakla, seç ve takas et
 - Rünlerini, büyülerini, kostümünü ve rengini ayarla

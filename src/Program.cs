@@ -119,9 +119,9 @@ static class Program
         // LoL'ün rol sembolleri ve profil çerçeveleri (exe'ye gömülü).
         app.MapGet("/lol/{name}", (string name, HttpContext c) =>
         {
-            if (!name.All(x => char.IsAsciiLetterLower(x) || char.IsAsciiDigit(x) || x is '-' or '.') || !(name.EndsWith(".png") || name.EndsWith(".bin")) || !HasResource(name)) return Results.NotFound();
+            if (!name.All(x => char.IsAsciiLetterLower(x) || char.IsAsciiDigit(x) || x is '-' or '.') || !name.EndsWith(".png") || !HasResource(name)) return Results.NotFound();
             c.Response.Headers.CacheControl = "private, max-age=604800";
-            return Results.Bytes(Resource(name), name.EndsWith(".png") ? "image/png" : "application/octet-stream");
+            return Results.Bytes(Resource(name), "image/png");
         });
         return app;
     }

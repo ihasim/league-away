@@ -317,12 +317,10 @@ public sealed partial class Hub(Store store)
                 st["search"]!["penalty"] = wait;
             }
         }
-        if (phase != "ReadyCheck") _readyLook = null;
         if (phase == "ReadyCheck" && await lcu.TryGet("/lol-matchmaking/v1/ready-check") is { } ready)
         {
             var r = Copy(ready, "state", "playerResponse", "timer");
             await AutoAccept(lcu, r);
-            r["look"] = await ReadyLook(lcu);
             st["ready"] = r;
         }
 

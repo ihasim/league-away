@@ -20,28 +20,6 @@ public sealed partial class Hub
     string QueueName(int id, string mode) => id == 0 ? "Özel oyun" : id == 3140 ? "Antrenman modu" : id is >= 3100 and < 3200 ? "Özel oyun"
         : _queueNames.GetValueOrDefault(id) ?? mode switch { "CLASSIC" => "Sihirdar Vadisi", "ARAM" => "ARAM", "CHERRY" => "Arena", "PRACTICETOOL" => "Antrenman modu", _ => "Oyun" };
 
-    // ---------- maç bulundu ekranı ----------
-    JsonObject? _readyLook;
-
-    /// LoL'ün o maç için kullandığı arka plan, harita simgesi ve alt yazı. Ekran boyunca değişmez, bir kez okunur.
-    async Task<JsonObject?> ReadyLook(Lcu lcu)
-    {
-        if (_readyLook is null && await lcu.TryGet("/lol-gameflow/v1/session") is { } flow)
-        {
-            var map = flow["map"]; var q = flow["gameData"]?["queue"];
-            string Art(string key) => S(map?["assets"], key) is { Length: > 0 } a ? "/" + a.TrimStart('/') : "";
-            var id = I(q, "id"); var type = S(q, "type");
-            var kind = type.StartsWith("RANKED") ? "Dereceli" : type.StartsWith("NORMAL") ? "Normal" : type.StartsWith("BOT") ? "Yapay Zekâya Karşı" : QueueName(id, S(map, "gameMode"));
-            var size = I(q, "numPlayersPerTeam");
-            var name = S(map, "name") is { Length: > 0 } n ? n : QueueName(id, S(map, "gameMode"));
-            var text = new List<string> { name };
-            if (kind != name) text.Add(kind);
-            if (size > 0 && S(map, "gameMode") is not ("CHERRY" or "TFT")) text.Add($"{size} - {size}");
-            _readyLook = new() { ["bg"] = Art("ready-check-background"), ["icon"] = Art("game-select-icon-hover"), ["off"] = Art("game-select-icon-default"), ["text"] = string.Join(" • ", text) };
-        }
-        return _readyLook?.DeepClone() as JsonObject;
-    }
-
     // ---------- gelen davetler ----------
     readonly Dictionary<string, (string name, int icon)> _inviters = new();
 

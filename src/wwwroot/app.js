@@ -102,7 +102,6 @@ addEventListener('hashchange', connect);
 
 function transition(old) {
   const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
-  if (['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase)) ['countdown', 'accepted-intro', 'accepted-idle', 'declined'].forEach(clip); // maç gelince beklemesin
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
   if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellOpen = -1; }
   if (!S.lobby) roleSlot = 'first';
@@ -353,56 +352,33 @@ const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2
 
 const empty = (t, p, extra = '') => `<div class="empty"><h1>${t}</h1>${p ? `<p class="muted">${p}</p>` : ''}${extra}</div>`;
 
-// Maç bulundu ekranı: LoL'ün kendi çerçevesi, arka planı, düğmeleri ve halka animasyonu.
-const readyArt = p => p ? img(p) : '';
-function readyView() {
-  const a = S.ready?.playerResponse, yes = a === 'Accepted', no = a === 'Declined', k = S.ready?.look || {};
-  const icon = no ? k.off || k.icon : k.icon;
-  return `<div class="rc ${yes ? 'yes' : no ? 'no' : ''}" data-k="rc"><div class="rcmap" ${k.bg ? `style="background-image:url('${esc(readyArt(k.bg))}')"` : ''}></div><i class="rcframe"></i>
-    <canvas id="rcfx" width="480" height="480" aria-hidden="true"></canvas>
-    <div class="rcmid">${icon ? `<img src="${esc(readyArt(icon))}" alt="">` : '<i></i>'}<h1>${yes ? 'KARŞILAŞMA KABUL EDİLDİ' : no ? 'KARŞILAŞMA REDDEDİLDİ' : 'KARŞILAŞMA BULUNDU'}</h1><p>${yes ? 'DİĞER OYUNCULAR BEKLENİYOR' : no ? '' : esc(k.text || '')}</p></div>
-    <button class="rcyes" data-do="accept" ${yes || no ? 'disabled' : ''}>KABUL ET!</button><button class="rcno" data-do="decline" ${yes || no ? 'disabled' : ''}>REDDET</button></div>`;
-}
-// Animasyon dosyası: kare sayısı, saniyedeki kare, her karenin boyu, sonra kareler (siyah zeminli WebP).
-const clips = {};
-const clip = n => clips[n] ||= fetch(`/lol/rc-${n}.bin`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => {
-  const n = new Uint32Array(b, 0, 1)[0], h = new Uint32Array(b, 4, n + 1), frames = [];
-  let at = (n + 2) * 4;
-  for (let i = 0; i < n; i++) { frames.push(new Blob([new Uint8Array(b, at, h[i + 1])], { type: 'image/webp' })); at += h[i + 1]; }
-  return { fps: h[0], frames };
-}).catch(() => { delete clips[n]; return null; });
-// Kareler siyah zeminli; parlaklığı saydamlığa çevirince yalnızca ışık kalır.
-function glow(cv, pic) {
-  const x = cv.getContext('2d', { willReadFrequently: true });
-  x.drawImage(pic, 0, 0);
-  const im = x.getImageData(0, 0, 480, 480), d = im.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const a = Math.max(d[i], d[i + 1], d[i + 2]);
-    if (a > 5) { const k = 255 / a; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
-    d[i + 3] = a > 5 ? a : 0;
-  }
-  x.putImageData(im, 0, 0);
-}
+// Karşılaşma bulundu ekranı: tasarım ve animasyon kullanıcının match-ready-gold.html dosyasından.
+// İskelet bir kez çizilir; süreyi, yazıları ve hâli readyPlay LoL'den gelen duruma göre değiştirir.
+const READY = `<section class="mr mr-reveal" data-k="mr" id="mr" aria-label="Karşılaşma kabul ekranı"><div class="mr-sigil" aria-hidden="true"><div class="mr-aura"></div><div class="mr-orbit"></div><div class="mr-outer"></div><div class="mr-notch"></div><span class="mr-dia t"></span><span class="mr-dia b"></span><span class="mr-dia l"></span><span class="mr-dia r"></span><div class="mr-center"><div class="mr-value"></div><div class="mr-unit"></div></div><span class="mr-burst"></span></div><div class="mr-status" aria-live="polite"><h1></h1><p></p></div><div class="mr-actions"><button class="mr-btn mr-yes" data-do="accept"><span aria-hidden="true">◇</span>Kabul et</button><button class="mr-btn mr-no" data-do="decline"><span aria-hidden="true">×</span>Reddet</button></div></section>`;
+const READY_SEC = 10; // LoL'ün kabul süresi
 let readyOn = false;
 async function readyPlay() {
   if (readyOn) return;
   readyOn = true;
-  let mode = '', since = 0, shown = null;
-  while (S?.phase === 'ReadyCheck' && $('rcfx')) {
+  const from = performance.now(); let gone = 0, el;
+  const text = (q, t) => { const e = el.querySelector(q); if (e.textContent !== t) e.textContent = t; };
+  while (S?.phase === 'ReadyCheck' && (el = $('mr'))) {
+    const now = performance.now(), a = S.ready?.playerResponse, open = !S.ready || S.ready.state === 'InProgress';
+    // Süre LoL'ün saatinden akar; ekran geç açılsa da kalan süreden başlar, geri sıçramaz.
+    gone = Math.max(gone, (S.ready?.timer || 0) + (now - receivedAt) / 1000);
+    const left = Math.max(0, READY_SEC - gone), n = String(Math.ceil(left));
+    const m = a === 'Declined' ? 'declined' : a === 'Accepted' ? (S.ready.state === 'EveryoneReady' ? 'ready' : 'accepted')
+      : gone > READY_SEC + 1.5 ? 'expired' : left <= 3 ? 'urgent' : now - from < 1100 ? 'reveal' : 'count'; // LoL biraz geç kapatabiliyor, tuşlar o ana dek açık kalsın
+    const [value, unit, title, desc] = {
+      accepted: ['✓', 'ONAYLANDI', 'Kabul edildi', 'Diğer oyuncular bekleniyor…'], ready: ['✓', 'HAZIR', 'Şampiyon seçimi', 'Eşleşme onaylandı.'],
+      declined: ['×', 'REDDEDİLDİ', 'Karşılaşma reddedildi', 'Bu karşılaşmaya katılmadın.'], expired: ['0', 'SANİYE', 'Süre doldu', 'Karşılaşma artık geçerli değil.']
+    }[m] || [n, 'SANİYE', 'Karşılaşma bulundu', 'Oyuna katılmak için seçimini yap.'];
+    if (el.className !== `mr mr-${m}`) el.className = `mr mr-${m}`;
+    text('.mr-value', value); text('.mr-unit', unit); text('h1', title); text('p', desc);
+    el.querySelector('.mr-sigil').style.setProperty('--progress', (a === 'Accepted' ? 100 : m === 'declined' || m === 'expired' ? 0 : left / READY_SEC * 100) + '%');
+    const off = !open || !['reveal', 'count', 'urgent'].includes(m);
+    el.querySelectorAll('button').forEach(b => { if (b.disabled !== off) b.disabled = off; });
     await new Promise(requestAnimationFrame);
-    const a = S.ready?.playerResponse, now = performance.now(), m = a === 'Accepted' ? 'yes' : a === 'Declined' ? 'no' : 'ask';
-    if (m !== mode) { mode = m; since = now; }
-    const t = (now - since) / 1000;
-    const name = m === 'ask' ? 'countdown' : m === 'no' ? 'declined' : t < 1.5 ? 'accepted-intro' : 'accepted-idle';
-    const c = await clip(name);
-    if (!c) { await new Promise(r => setTimeout(r, 500)); continue; }
-    // Geri sayım LoL'ün saatine bağlıdır: telefon geç açılsa da halka doğru yerden sürer.
-    const at = m === 'ask' ? (S.ready?.timer || 0) + (now - receivedAt) / 1000 : name === 'accepted-idle' ? t - 1.5 : t;
-    const i = name === 'accepted-idle' ? Math.floor(at * c.fps) % c.frames.length : Math.min(c.frames.length - 1, Math.floor(at * c.fps));
-    const f = c.frames[i], cv = $('rcfx');
-    if (!cv || f === shown && cv.dataset.on) continue;
-    const pic = await createImageBitmap(f).catch(() => null);
-    if (pic) { glow(cv, pic); pic.close(); cv.dataset.on = 1; shown = f; }
   }
   readyOn = false;
 }
@@ -414,7 +390,7 @@ function renderPlay(usable) {
   if (S.reopening) return put(el, empty('LoL yeniden açılıyor', ''));
   if (!S.connected) return put(el, empty('LoL kapalı', 'Bilgisayarda LoL’ü aç.'));
   const p = S.phase;
-  if (p === 'ReadyCheck') return put(el, readyView()), readyPlay();
+  if (p === 'ReadyCheck') return put(el, READY), readyPlay();
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
   if (p === 'GameStart' || p === 'InProgress') return put(el, inGame()), tick();
   if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
@@ -423,7 +399,7 @@ function renderPlay(usable) {
   if (!L) return put(el, home());
   if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
-      <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
+      <button class="big alt" data-do="cancel">Aramayı durdur</button>${autoBtn()}</div>`), tick();
   }
   const queue = D?.queues.find(q => q.id === L.queueId), name = L.practice ? 'Antrenman modu' : L.custom ? 'Özel oyun' : queue?.description || 'Lobi';
   const pen = S.search?.penalty || 0;
@@ -527,7 +503,8 @@ async function openView(v) {
   else if (v && !games[v]?.players) games[v] = await read('game', { id: v });
   if (view === v) render();
 }
-const strip = () => `<div class="strip" data-k="strip"><button class="auto ${S.auto ? 'on' : ''}" data-auto role="switch" aria-checked="${!!S.auto}"><i></i>Otomatik kabul</button>${S.me ? `<button class="profile" data-view="history" aria-label="${esc(S.me.name)}, son maçlar">${medal(S.me)}<b>${esc(S.me.name)}</b></button>` : ''}</div>`;
+const autoBtn = () => `<button class="auto ${S.auto ? 'on' : ''}" data-auto role="switch" aria-checked="${!!S.auto}"><i></i>Otomatik kabul</button>`;
+const strip = () => `<div class="strip" data-k="strip">${autoBtn()}${S.me ? `<button class="profile" data-view="history" aria-label="${esc(S.me.name)}, son maçlar">${medal(S.me)}<b>${esc(S.me.name)}</b></button>` : ''}</div>`;
 const RESULT = { win: 'Zafer', loss: 'Bozgun', remake: 'İptal' };
 const verdict = r => RESULT[r] || r + '. sıra';
 const tone = r => r === 'win' || r > 0 && r < 5 ? 'win' : r === 'remake' ? 'none' : 'loss';
