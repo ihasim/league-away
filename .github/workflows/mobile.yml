@@ -9,6 +9,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { target: [default, google_apis] } }
     steps:
       - uses: actions/checkout@v4
       - name: Derle
@@ -17,17 +18,17 @@ jobs:
           export KS="$RUNNER_TEMP/k.p12"; echo "$KS_B64" | base64 -d > "$KS"
           bash mobile/android/build.sh; rm "$KS"
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: mobile/android/out/LeagueAway.apk }
+        with: { name: "android-${{ matrix.target }}", path: mobile/android/out/LeagueAway.apk }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          python3 mobile/test_pc.py > pc.log 2>&1 &
+          python3 mobile/test_pc.py >> pc.log 2>&1 &
       - name: Emülatörde dene
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target }}
           profile: pixel_6
           cores: 4
           ram-size: 4096M
@@ -38,7 +39,7 @@ jobs:
         run: cat pc.log | sort | uniq -c
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: android-ekran, path: '*.png' }
+        with: { name: "ekran-${{ matrix.target }}", path: "*.png\npc.log\nkayit.txt" }
   ios:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -59,7 +60,7 @@ jobs:
         with: { name: iphone, path: mobile/ios/LeagueAway.ipa }
       - name: Simülatörde dene
         run: |
-          python3 mobile/test_pc.py > pc.log 2>&1 &
+          python3 mobile/test_pc.py >> pc.log 2>&1 &
           D=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot $D; xcrun simctl bootstatus $D -b >/dev/null
           codesign -s - --force mobile/ios/sim/LeagueAway.app

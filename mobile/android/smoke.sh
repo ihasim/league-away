@@ -27,9 +27,11 @@ for t in 1 2 3; do
 done
 sleep 12
 adb exec-out screencap -p > android-3-bagli.png
-adb shell am force-stop $A; echo --- >> pc.log
-adb shell am start -W -n $A/.MainActivity; sleep 12
+adb shell am force-stop $A; sleep 3; echo --- >> pc.log
+adb shell am start -W -n $A/.MainActivity
+for i in $(seq 1 60); do sed -n '/---/,$p' pc.log | grep -q 'GET / 200' && break; sleep 1; done; echo "yeniden açılış: $i sn"; sleep 8
 adb exec-out screencap -p > android-4-tekrar.png
-adb logcat -d | grep -E 'ANR in|FATAL EXCEPTION|Reason:' || echo 'donma ya da çökme yok'
-adb logcat -d | grep -iE 'AndroidRuntime|chromium.*(error|console)' | tail -20 || true
+adb shell dumpsys activity activities | grep -E 'ResumedActivity' | head -3
+adb logcat -d > kayit.txt
+grep -E 'ANR in|FATAL EXCEPTION|Fatal signal|(Killing|Force stopping|died|crash).*leagueaway|lowmemorykiller' kayit.txt || echo 'donma ya da çökme yok'
 grep -q 'POST /api/code 200' pc.log && grep -q 'GET / 200' pc.log && sed -n '/---/,$p' pc.log | grep -q 'POST /api/pair 204'

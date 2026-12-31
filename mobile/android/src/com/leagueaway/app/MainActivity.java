@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
                 Uri u = r.getUrl();
                 return !(CONNECT.equals(u.toString()) || ("http".equals(u.getScheme()) && allowed.equals(u.getAuthority())));
             }
+            /** Android belleği boşaltmak için sayfanın sürecini kapatırsa uygulama da kapanmasın, sayfa yeniden kurulsun. */
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { job++; recreate(); return true; }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) showConnect(true);
             }
