@@ -271,7 +271,8 @@ public sealed partial class Hub(Store store)
         var phase = (await lcu.Get("/lol-gameflow/v1/gameflow-phase"))?.ToString() ?? "None";
         var st = new JsonObject { ["connected"] = true, ["phase"] = phase, ["auto"] = store.AutoAccept };
         if (_staticFresh) KeepHistory(lcu, phase); // kuyruk adları yüklendikten sonra
-        if (phase is not ("ChampSelect" or "GameStart" or "InProgress" or "Reconnect"))
+        if (phase is "GameStart" or "InProgress") st["me"] = await Profile(lcu); // oyunda da son maçlara bakılabilsin
+        else if (phase is not ("ChampSelect" or "Reconnect"))
         {
             st["me"] = await Profile(lcu);
             if (phase != "ReadyCheck") st["invites"] = await Invites(lcu);

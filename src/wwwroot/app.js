@@ -105,7 +105,7 @@ function transition(old) {
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
   if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellOpen = -1; }
   if (!S.lobby) roleSlot = 'first';
-  if (S.lobby || !['None', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
+  if (S.lobby || !['None', 'GameStart', 'InProgress', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
   if (S.invites?.some(i => !old.invites?.some(o => o.id === i.id))) buzz([200, 100, 200]);
   if (!now && was) { tab = 'play'; closeSheet(); }
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
@@ -252,14 +252,14 @@ const LOGO = `<svg viewBox="0 0 256 47" role="img" aria-label="League Away"><def
 function render() {
   const c = cs();
   const usable = online && !needPair;
-  const gaming = !c && S.connected && ['GameStart', 'InProgress'].includes(S.phase); // oyunda yalnızca süre
+  const gaming = !c && S.connected && ['GameStart', 'InProgress'].includes(S.phase); // oyunda süre ve profil
   const tabs = c ? [['champs', 'Şampiyon'], ['runes', 'Rünler'], ['skins', 'Kostüm']] : [['play', 'Oyna']]; // seçim dışında tek sayfa var, alt çubuk gerekmez
   if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
   const shown = usable ? tab : 'play', at = tabs.findIndex(t => t[0] === shown);
-  $('head').hidden = usable && gaming;
+  $('head').hidden = usable && gaming && !view;
   put($('tabs'), usable && c ? tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('') + `<i style="width:${100 / tabs.length}%;transform:translateX(${at * 100}%)"></i>` : '');
   for (const k of ['play', 'champs', 'runes', 'skins']) $(k).hidden = k !== shown;
-  const inPlay = usable && shown === 'play' && S.connected, game = inPlay && ['GameStart', 'InProgress'].includes(S.phase);
+  const inPlay = usable && shown === 'play' && S.connected, game = inPlay && gaming && !view;
   $('bg').className = game ? 'game' : '';
   backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
@@ -282,7 +282,7 @@ function render() {
 function inGame() {
   const g = S.game || {}, q = D?.queues.find(x => x.id === g.queueId);
   const mode = g.queueId === 3140 ? 'Antrenman modu' : g.queueId >= 3100 && g.queueId < 3200 ? 'Özel oyun' : q?.description || q?.name || '';
-  return `<div class="ingame" data-k="game"><div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
+  return `<div class="ingame" data-k="game">${profileBtn()}<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
     <h1>${g.loading ? 'Oyun yükleniyor' : 'Oyunda'}</h1>${mode ? `<p>${esc(mode)}</p>` : ''}</div>`;
 }
 
@@ -392,7 +392,7 @@ function renderPlay(usable) {
   const p = S.phase;
   if (p === 'ReadyCheck') return put(el, READY), readyPlay();
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
-  if (p === 'GameStart' || p === 'InProgress') return put(el, inGame()), tick();
+  if (p === 'GameStart' || p === 'InProgress') return put(el, view ? home() : inGame()), tick();
   if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
   if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, view ? home() : empty('Oyun bitti', '') + home());
   const L = S.lobby;
@@ -504,7 +504,8 @@ async function openView(v) {
   if (view === v) render();
 }
 const autoBtn = () => `<button class="auto ${S.auto ? 'on' : ''}" data-auto role="switch" aria-checked="${!!S.auto}"><i></i>Otomatik kabul</button>`;
-const strip = () => `<div class="strip" data-k="strip">${autoBtn()}${S.me ? `<button class="profile" data-view="history" aria-label="${esc(S.me.name)}, son maçlar">${medal(S.me)}<b>${esc(S.me.name)}</b></button>` : ''}</div>`;
+const profileBtn = () => S.me ? `<button class="profile" data-k="me" data-view="history" aria-label="${esc(S.me.name)}, son maçlar">${medal(S.me)}<b>${esc(S.me.name)}</b></button>` : '';
+const strip = () => `<div class="strip" data-k="strip">${autoBtn()}${profileBtn()}</div>`;
 const RESULT = { win: 'Zafer', loss: 'Bozgun', remake: 'İptal' };
 const verdict = r => RESULT[r] || r + '. sıra';
 const tone = r => r === 'win' || r > 0 && r < 5 ? 'win' : r === 'remake' ? 'none' : 'loss';
