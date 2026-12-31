@@ -20,15 +20,17 @@ public sealed class Lcu : IDisposable
     readonly string _auth;
     readonly int _port;
     public string LockText { get; }
+    public string Folder { get; }
 
     static readonly string[] Events =
     [
         "lol-gameflow_v1_gameflow-phase", "lol-champ-select_v1_session", "lol-matchmaking_v1_ready-check",
-        "lol-lobby_v2_lobby", "lol-perks_v1_pages", "lol-perks_v1_currentpage"
+        "lol-lobby_v2_lobby", "lol-lobby_v2_received-invitations", "lol-perks_v1_pages", "lol-perks_v1_currentpage"
     ];
 
-    Lcu(string lockText, int port, string password)
+    Lcu(string lockText, string folder, int port, string password)
     {
+        Folder = folder;
         LockText = lockText;
         _port = port;
         _auth = Convert.ToBase64String(Encoding.ASCII.GetBytes("riot:" + password));
@@ -42,7 +44,9 @@ public sealed class Lcu : IDisposable
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", _auth);
     }
 
-    public static string? ReadLockfile()
+    public static string? ReadLockfile() => FindLock()?.text;
+
+    static (string text, string folder)? FindLock()
     {
         foreach (var path in LockfilePaths())
         {
@@ -51,7 +55,7 @@ public sealed class Lcu : IDisposable
                 if (!File.Exists(path)) continue;
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var text = new StreamReader(fs).ReadToEnd().Trim();
-                if (text.Split(':').Length == 5) return text;
+                if (text.Split(':').Length == 5) return (text, Path.GetDirectoryName(path)!);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -61,10 +65,9 @@ public sealed class Lcu : IDisposable
 
     public static Lcu? TryOpen()
     {
-        var text = ReadLockfile();
-        if (text is null) return null;
+        if (FindLock() is not var (text, folder)) return null;
         var p = text.Split(':');
-        return int.TryParse(p[2], out var port) ? new Lcu(text, port, p[3]) : null;
+        return int.TryParse(p[2], out var port) ? new Lcu(text, folder, port, p[3]) : null;
     }
 
     static IEnumerable<string> LockfilePaths()

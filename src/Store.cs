@@ -11,6 +11,7 @@ public sealed class Store
     public string Dir { get; }
     public int Port { get; private set; } = 8777;
     public string Token { get; private set; } = "";
+    public bool AutoAccept { get; private set; }
     JsonArray _presets = new();
     readonly SemaphoreSlim _codeGate = new(1, 1);
     int _wrong;
@@ -42,6 +43,7 @@ public sealed class Store
         {
             Port = s["port"]?.GetValue<int>() ?? Port;
             Token = s["token"]?.GetValue<string>() ?? "";
+            AutoAccept = s["autoAccept"]?.GetValue<bool>() ?? false;
         }
         if (Token.Length < 20) NewToken();
         if (Read("presets.json") is JsonArray p) _presets = p;
@@ -60,8 +62,12 @@ public sealed class Store
     {
         Code = MakeCode();
         Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        Write("settings.json", new JsonObject { ["port"] = Port, ["token"] = Token });
+        Save();
     }
+
+    void Save() => Write("settings.json", new JsonObject { ["port"] = Port, ["token"] = Token, ["autoAccept"] = AutoAccept });
+
+    public void SetAuto(bool on) { lock (_gate) { AutoAccept = on; Save(); } }
 
     public JsonNode Presets() { lock (_gate) return _presets.DeepClone(); }
 

@@ -79,6 +79,13 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (scanner != null) scanner.finish(null); else moveTaskToBack(true); }
 
+    /** Uygulama arkaya geçince maç bildirimi için dinlemeye başla, öne gelince bırak. */
+    @Override protected void onStop() {
+        super.onStop();
+        if (!isFinishing() && !allowed.isEmpty() && !prefs.getString("token", "").isEmpty()) try { WatchService.start(this); } catch (RuntimeException ignored) { }
+    }
+    @Override protected void onStart() { super.onStart(); WatchService.stop(); }
+
     @Override protected void onPause() { super.onPause(); if (scanner != null) scanner.finish(null); }
 
     @Override protected void onDestroy() { job++; worker.shutdownNow(); web.destroy(); super.onDestroy(); }
@@ -176,6 +183,11 @@ public class MainActivity extends Activity {
             prefs.edit().putString("host", host).putString("token", token).apply();
             allowed = host; skipSaved = false;
             web.loadUrl("http://" + host + "/#" + token);
+            WatchService.channels(this);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked", false) && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                prefs.edit().putBoolean("asked", true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+            }
         });
     }
 

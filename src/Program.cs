@@ -85,6 +85,7 @@ static class Program
             Remember(c);
             return Results.Json(new { token = store.Token });
         });
+        app.MapGet("/api/alert", async (string? known, HttpContext c) => Results.Json(new { state = await hub.Alert(known, c.RequestAborted) }));
         app.MapGet("/api/static", () => Json(new JsonObject { ["data"] = hub.Static?.DeepClone(), ["presets"] = store.Presets() }));
         app.MapPost("/api/do/{name}", async (string name, HttpContext c) =>
         {
@@ -118,9 +119,9 @@ static class Program
         // LoL'ün rol sembolleri ve profil çerçeveleri (exe'ye gömülü).
         app.MapGet("/lol/{name}", (string name, HttpContext c) =>
         {
-            if (!name.All(x => char.IsAsciiLetterLower(x) || char.IsAsciiDigit(x) || x is '-' or '.') || !name.EndsWith(".png") || !HasResource(name)) return Results.NotFound();
+            if (!name.All(x => char.IsAsciiLetterLower(x) || char.IsAsciiDigit(x) || x is '-' or '.') || !(name.EndsWith(".png") || name.EndsWith(".bin")) || !HasResource(name)) return Results.NotFound();
             c.Response.Headers.CacheControl = "private, max-age=604800";
-            return Results.Bytes(Resource(name), "image/png");
+            return Results.Bytes(Resource(name), name.EndsWith(".png") ? "image/png" : "application/octet-stream");
         });
         return app;
     }

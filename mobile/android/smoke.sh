@@ -14,6 +14,7 @@ adb logcat -c || true
 var() { for i in $(seq 1 "$2"); do grep -q "$1" pc.log && return 0; sleep 1; done; return 1; }
 adb install -r mobile/android/out/LeagueAway.apk
 adb shell pm grant $A android.permission.CAMERA
+adb shell pm grant $A android.permission.POST_NOTIFICATIONS
 adb shell am start -W -n $A/.MainActivity; sleep 10
 adb exec-out screencap -p > android-1-kod.png
 tap 'QR okut' 540 925; sleep 5
@@ -27,6 +28,14 @@ for t in 1 2 3; do
 done
 sleep 12
 adb exec-out screencap -p > android-3-bagli.png
+# arka plan: ana ekrana dön, ekranı kapat, bildirim gelsin, düğmesinden kabul et
+adb shell input keyevent HOME; sleep 2; adb shell input keyevent POWER
+var "known=ask" 90 || { echo "bildirim gelmedi"; cat pc.log; exit 1; }
+adb shell input keyevent WAKEUP; sleep 2; adb exec-out screencap -p > android-5-kilit.png
+adb shell wm dismiss-keyguard; sleep 1; adb shell cmd statusbar expand-notifications; sleep 3
+adb exec-out screencap -p > android-6-bildirim.png
+for t in 1 2 3 4; do tap "text=\"(Kabul et|KABUL ET)\"" 1 1; var "POST /api/do/accept 200" 8 && break; done
+var "POST /api/do/accept 200" 1; adb shell cmd statusbar collapse
 adb shell am force-stop $A; sleep 3; echo --- >> pc.log
 adb shell am start -W -n $A/.MainActivity
 for i in $(seq 1 60); do sed -n '/---/,$p' pc.log | grep -q 'GET / 200' && break; sleep 1; done; echo "yeniden açılış: $i sn"; sleep 8

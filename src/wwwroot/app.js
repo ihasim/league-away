@@ -91,18 +91,24 @@ setInterval(() => {
   ask();
 }, 2000);
 // Telefon kilitten dönünce beklemeden yeniden bağlan.
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
-  if (!ws || ws.readyState !== 1) connect(); else { lastMsg = Date.now() - 9000; ask(); }
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (!ws || ws.readyState !== 1) connect();
+  else if (Date.now() - hiddenAt > 8000) { const w = ws; ws = null; w.close(); connect(); } // bildirimden dönüldü: beklemeden güncel durum
+  else { lastMsg = Date.now() - 9000; ask(); }
 });
 addEventListener('hashchange', connect);
 
 function transition(old) {
   const was = old.phase === 'ChampSelect' ? old.cs : null, now = cs();
+  if (['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase)) ['countdown', 'accepted-intro', 'accepted-idle', 'declined'].forEach(clip); // maç gelince beklemesin
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
   if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellOpen = -1; }
   if (!S.lobby) roleSlot = 'first';
-  if (!now && was) tab = 'play';
+  if (S.lobby || !['None', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
+  if (S.invites?.some(i => !old.invites?.some(o => o.id === i.id))) buzz([200, 100, 200]);
+  if (!now && was) { tab = 'play'; closeSheet(); }
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
   if (now.mode !== pickedMode) {
     picked = 0; pickedMode = now.mode; board = false;
@@ -258,7 +264,7 @@ function render() {
   $('bg').className = game ? 'game' : '';
   backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
-  renderAsk(usable ? c : null);
+  if (c || !usable) renderAsk(usable ? c : null); else renderInvite();
   if ($('flist')) { if (usable && S.friends) put($('flist'), friendList()); else closeSheet(); }
   if (shown === 'play') { playBar = ''; renderPlay(usable); put($('bar'), playBar); }
   else if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
@@ -295,8 +301,8 @@ function backdrop(src) {
 
 function headline(c) {
   if (c.phase === 'GAME_STARTING') return ['Oyun başlıyor', ''];
-  if (c.mode === 'ban') return ['Yasaklama sırası sende', 'ban'];
-  if (c.mode === 'pick') return ['Seçim sırası sende', 'pick'];
+  if (c.mode === 'ban') return ['Yasaklama sende', 'ban'];
+  if (c.mode === 'pick') return ['Seçim sende', 'pick'];
   if (c.locked) return [`${by.champ[c.champion]?.name || 'Şampiyon'} hazır`, ''];
   const n = c.myTeam.find(p => p.me)?.order;
   if (c.next) return ['Sıradaki sensin', ''];
@@ -319,7 +325,7 @@ function renderHead(c, usable) {
   const alone = c.myTeam.length < 2 && !c.theirTeam.length; // antrenman
   document.querySelector('.searchbar [data-board]').hidden = alone;
   put(h, `${art ? `<img class="hero" data-k="h${art}" src="${splash(art)}" alt="">` : '<img class="hero" data-k="h0" data-bad alt="">'}<div class="shade" data-k="s"></div>
-    <div class="status"><b>${esc(text)}</b><span id="ping"></span><span class="clock" id="clock"></span></div><div class="time"><i id="timebar"></i></div>
+    <div class="status"><b>${esc(text)}</b><span id="ping"></span><span class="clock" id="clock"></span>${c.phase === 'GAME_STARTING' ? '' : '<button class="out" data-dodge aria-label="Seçimden çık"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>'}</div><div class="time"><i id="timebar"></i></div>
     ${alone ? '' : `<button class="teams" data-board aria-label="İki takımı göster">${team(c.myTeam, c.myBans, 'us')}${team(c.theirTeam, c.theirBans, 'them')}</button>`}`);
   tick(); showPing();
 }
@@ -339,12 +345,6 @@ function tick() {
     $('hand').style.strokeDashoffset = t < 0 ? 452 : 603 * (1 - t % 60 / 60);
     $('hand').parentNode.classList.toggle('spin', t < 0);
   }
-  const r = $('rtime');
-  if (r && S.ready) {
-    const left = Math.max(0, 12 - S.ready.timer - (performance.now() - receivedAt) / 1000);
-    r.textContent = Math.ceil(left);
-    $('ringfg').style.strokeDashoffset = 283 * (1 - left / 12);
-  }
   const q = $('qtime');
   if (q && S.search) { const t = Math.floor(S.search.timeInQueue + (performance.now() - receivedAt) / 1000); q.textContent = mmss(t); }
 }
@@ -353,24 +353,74 @@ const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2
 
 const empty = (t, p, extra = '') => `<div class="empty"><h1>${t}</h1>${p ? `<p class="muted">${p}</p>` : ''}${extra}</div>`;
 
+// Maç bulundu ekranı: LoL'ün kendi çerçevesi, arka planı, düğmeleri ve halka animasyonu.
+const readyArt = p => p ? img(p) : '';
+function readyView() {
+  const a = S.ready?.playerResponse, yes = a === 'Accepted', no = a === 'Declined', k = S.ready?.look || {};
+  const icon = no ? k.off || k.icon : k.icon;
+  return `<div class="rc ${yes ? 'yes' : no ? 'no' : ''}" data-k="rc"><div class="rcmap" ${k.bg ? `style="background-image:url('${esc(readyArt(k.bg))}')"` : ''}></div><i class="rcframe"></i>
+    <canvas id="rcfx" width="480" height="480" aria-hidden="true"></canvas>
+    <div class="rcmid">${icon ? `<img src="${esc(readyArt(icon))}" alt="">` : '<i></i>'}<h1>${yes ? 'KARŞILAŞMA KABUL EDİLDİ' : no ? 'KARŞILAŞMA REDDEDİLDİ' : 'KARŞILAŞMA BULUNDU'}</h1><p>${yes ? 'DİĞER OYUNCULAR BEKLENİYOR' : no ? '' : esc(k.text || '')}</p></div>
+    <button class="rcyes" data-do="accept" ${yes || no ? 'disabled' : ''}>KABUL ET!</button><button class="rcno" data-do="decline" ${yes || no ? 'disabled' : ''}>REDDET</button></div>`;
+}
+// Animasyon dosyası: kare sayısı, saniyedeki kare, her karenin boyu, sonra kareler (siyah zeminli WebP).
+const clips = {};
+const clip = n => clips[n] ||= fetch(`/lol/rc-${n}.bin`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => {
+  const n = new Uint32Array(b, 0, 1)[0], h = new Uint32Array(b, 4, n + 1), frames = [];
+  let at = (n + 2) * 4;
+  for (let i = 0; i < n; i++) { frames.push(new Blob([new Uint8Array(b, at, h[i + 1])], { type: 'image/webp' })); at += h[i + 1]; }
+  return { fps: h[0], frames };
+}).catch(() => { delete clips[n]; return null; });
+// Kareler siyah zeminli; parlaklığı saydamlığa çevirince yalnızca ışık kalır.
+function glow(cv, pic) {
+  const x = cv.getContext('2d', { willReadFrequently: true });
+  x.drawImage(pic, 0, 0);
+  const im = x.getImageData(0, 0, 480, 480), d = im.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = Math.max(d[i], d[i + 1], d[i + 2]);
+    if (a > 5) { const k = 255 / a; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; }
+    d[i + 3] = a > 5 ? a : 0;
+  }
+  x.putImageData(im, 0, 0);
+}
+let readyOn = false;
+async function readyPlay() {
+  if (readyOn) return;
+  readyOn = true;
+  let mode = '', since = 0, shown = null;
+  while (S?.phase === 'ReadyCheck' && $('rcfx')) {
+    await new Promise(requestAnimationFrame);
+    const a = S.ready?.playerResponse, now = performance.now(), m = a === 'Accepted' ? 'yes' : a === 'Declined' ? 'no' : 'ask';
+    if (m !== mode) { mode = m; since = now; }
+    const t = (now - since) / 1000;
+    const name = m === 'ask' ? 'countdown' : m === 'no' ? 'declined' : t < 1.5 ? 'accepted-intro' : 'accepted-idle';
+    const c = await clip(name);
+    if (!c) { await new Promise(r => setTimeout(r, 500)); continue; }
+    // Geri sayım LoL'ün saatine bağlıdır: telefon geç açılsa da halka doğru yerden sürer.
+    const at = m === 'ask' ? (S.ready?.timer || 0) + (now - receivedAt) / 1000 : name === 'accepted-idle' ? t - 1.5 : t;
+    const i = name === 'accepted-idle' ? Math.floor(at * c.fps) % c.frames.length : Math.min(c.frames.length - 1, Math.floor(at * c.fps));
+    const f = c.frames[i], cv = $('rcfx');
+    if (!cv || f === shown && cv.dataset.on) continue;
+    const pic = await createImageBitmap(f).catch(() => null);
+    if (pic) { glow(cv, pic); pic.close(); cv.dataset.on = 1; shown = f; }
+  }
+  readyOn = false;
+}
+
 function renderPlay(usable) {
   const el = $('play');
   if (needPair) return put(el, empty('Bağlantı kodunu gir', '', '<div class="codeform"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Bağlantı kodu"></div>'));
   if (!usable) return put(el, empty('Bilgisayar aranıyor', 'Aynı Wi-Fi’da olmalısınız.', inApp && Date.now() - lostAt > 6000 ? '<div class="codeform"><button class="big alt" data-native="start">Ağda yeniden ara</button></div>' : ''));
+  if (S.reopening) return put(el, empty('LoL yeniden açılıyor', ''));
   if (!S.connected) return put(el, empty('LoL kapalı', 'Bilgisayarda LoL’ü aç.'));
   const p = S.phase;
-  if (p === 'ReadyCheck') {
-    const a = S.ready?.playerResponse;
-    if (a === 'Accepted' || a === 'Declined') return put(el, empty(a === 'Accepted' ? 'Kabul ettin' : 'Reddettin', ''));
-    return put(el, `<div class="ready"><h1>Maç bulundu</h1><div class="ring"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45"/><circle class="fg" id="ringfg" cx="50" cy="50" r="45"/></svg><div class="clock" id="rtime"></div></div>
-      <button class="big" data-do="accept">Kabul et</button><button class="big alt" data-do="decline">Reddet</button></div>`), tick();
-  }
+  if (p === 'ReadyCheck') return put(el, readyView()), readyPlay();
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
   if (p === 'GameStart' || p === 'InProgress') return put(el, inGame()), tick();
   if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
-  if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, empty('Oyun bitti', '') + queues());
+  if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, view ? home() : empty('Oyun bitti', '') + home());
   const L = S.lobby;
-  if (!L) return put(el, queues());
+  if (!L) return put(el, home());
   if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
       <button class="big alt" data-do="cancel">Aramayı durdur</button></div>`), tick();
@@ -455,11 +505,68 @@ function queues() {
   const m = MAPS.find(x => x.id === mapSel);
   if (!m) return `<div class="maps">${MAPS.filter(x => all.some(q => mapOf(q) === x)).map((x, i) =>
     `<button class="map ${x.id}" data-k="map-${x.id}" data-map="${x.id}" style="--i:${i * 5};view-transition-name:map-${x.id}">${mapArt(x)}<b>${x.name}</b></button>`).join('')}
-    <button class="mode" data-k="practice" data-do="practice" style="--i:12"><b>Antrenman modu</b>${chevron}</button>
-    <button class="mode" data-k="custom" data-do="custom" style="--i:15"><b>Özel oyun</b>${chevron}</button></div>`;
+    <button class="mode" data-k="practice" data-do="practice" style="--i:12"><b>Antrenman modu</b>${chevron}</button></div>`;
   const rank = q => ORDER.includes(q.id) ? ORDER.indexOf(q.id) : 99;
   return mapHero(m, m.name, true) + `<div class="modes" data-k="modes">${all.filter(q => mapOf(q) === m).sort((a, b) => rank(a) - rank(b)).map((q, i) =>
     `<button class="mode" data-k="q${q.id}" data-queue="${q.id}" style="--i:${i}"><b>${esc(q.description || q.name)}</b>${chevron}</button>`).join('')}</div>`;
+}
+// ---------- profil ve maç geçmişi ----------
+let view = '', hist = null, games = {}, shownPl = -1, listAt = 0; // view: '' ana ekran, 'history' liste, sayı ise o maç
+async function read(name, body = {}) {
+  try {
+    const r = await fetch('/api/do/' + name, { method: 'POST', body: JSON.stringify(body) }), j = await r.json().catch(() => null);
+    return r.ok ? j : { error: j?.error || 'Olmadı, tekrar dene.' };
+  } catch { return { error: 'Bilgisayara ulaşılamadı.' }; }
+}
+async function openView(v) {
+  const box = document.querySelector('main'); if (view === 'history') listAt = box.scrollTop;
+  const top = v === 'history' && view ? listAt : 0; // maçtan dönünce listede kaldığın yer
+  view = v; shownPl = -1;
+  go(() => { render(); box.scrollTop = top; });
+  if (v === 'history') { const j = await read('history'); if (Array.isArray(j) || !Array.isArray(hist)) hist = j; }
+  else if (v && !games[v]?.players) games[v] = await read('game', { id: v });
+  if (view === v) render();
+}
+const strip = () => `<div class="strip" data-k="strip"><button class="auto ${S.auto ? 'on' : ''}" data-auto role="switch" aria-checked="${!!S.auto}"><i></i>Otomatik kabul</button>${S.me ? `<button class="profile" data-view="history" aria-label="${esc(S.me.name)}, son maçlar">${medal(S.me)}<b>${esc(S.me.name)}</b></button>` : ''}</div>`;
+const RESULT = { win: 'Zafer', loss: 'Bozgun', remake: 'İptal' };
+const verdict = r => RESULT[r] || r + '. sıra';
+const tone = r => r === 'win' || r > 0 && r < 5 ? 'win' : r === 'remake' ? 'none' : 'loss';
+const ago = t => {
+  const h = (Date.now() - t) / 36e5, f = new Intl.RelativeTimeFormat('tr', { numeric: 'auto' });
+  return h < 1 ? f.format(-Math.max(1, Math.round(h * 60)), 'minute') : h < 24 ? f.format(-Math.round(h), 'hour') : h < 720 ? f.format(-Math.round(h / 24), 'day') : new Date(t).toLocaleDateString('tr', { day: 'numeric', month: 'long' });
+};
+const kda = p => `${p.k} / ${p.d} / ${p.a}`;
+const backBtn = v => `<button class="back" data-view="${v}" aria-label="Geri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>`;
+function historyView() {
+  const top = `<div class="vtop" data-k="top">${backBtn('')}<h1>Son maçlar</h1></div>`;
+  if (!hist) return top + empty('Yükleniyor', '');
+  if (hist.error) return top + empty('Maçlar gelmedi', esc(hist.error));
+  if (!hist.length) return top + empty('Henüz maç yok', '');
+  return top + `<div class="matches" data-k="list">${hist.map(m => `<button class="match ${tone(m.result)}" data-k="m${m.id}" data-view="${m.id}"><span class="mface">${champImg(m.champion)}</span><span class="mid"><b>${kda(m)}</b><span>${esc(m.queue)}</span></span><span class="end"><b>${verdict(m.result)}</b><span>${mmss(m.length)}</span></span></button>`).join('')}</div>`;
+}
+function matchView() {
+  const g = games[view];
+  if (!g?.players) return `<div class="vtop" data-k="top">${backBtn('history')}<h1>Maç</h1></div>` + (g ? empty('Maç açılamadı', esc(g.error)) : empty('Yükleniyor', ''));
+  const me = g.players.find(p => p.me) || g.players[0], arena = me.result > 0;
+  const teams = [...new Set(g.players.map(p => p.team))].map(t => g.players.filter(p => p.team === t))
+    .sort((a, b) => arena ? a[0].result - b[0].result : b.includes(me) - a.includes(me));
+  const open = shownPl < 0 ? g.players.indexOf(me) : shownPl;
+  const stat = (n, t) => `<span><b>${n.toLocaleString('tr')}</b>${t}</span>`, pic = (p, x) => p ? `<img src="${img(p)}" alt="${esc(x)}">` : '';
+  const row = p => {
+    const i = g.players.indexOf(p), on = i === open;
+    return `<button class="mp ${p.me ? 'me' : ''}" data-k="p${i}" data-pl="${i}" aria-expanded="${on}"><span class="mface">${champImg(p.champion)}<em>${p.level}</em></span><span class="mbody"><span class="mname"><b>${esc(p.name || by.champ[p.champion]?.name)}</b><b>${kda(p)}</b></span>
+      <span class="items">${p.items.map(x => `<i>${x ? pic(x.icon, x.name) : ''}</i>`).join('')}</span></span>
+      ${on ? `<span class="more" data-k="more"><span class="kit">${p.spells.map(s => pic(by.spell[s]?.iconPath, by.spell[s]?.name)).join('')}${pic(by.perk[p.rune]?.iconPath, by.perk[p.rune]?.name)}${pic(by.style[p.sub]?.iconPath, by.style[p.sub]?.name)}</span>${stat(p.cs, 'minyon')}${stat(p.gold, 'altın')}${stat(p.damage, 'hasar')}</span>` : ''}</button>`;
+  };
+  return `<div class="mhero ${tone(me.result)}" data-k="hero"><img class="art" src="${splash(me.champion)}" alt="">${backBtn('history')}<div><h1>${verdict(me.result)}</h1><p>${esc(g.queue)} · ${mmss(g.length)} · ${ago(g.at)}</p></div></div>
+    ${teams.map((t, i) => `<div class="mteam ${tone(t[0].result)}" data-k="t${i}"><h2>${arena ? verdict(t[0].result) : t.includes(me) ? 'Takımın' : 'Rakip'}${arena ? '' : `<span>${t.reduce((n, p) => n + p.k, 0)} skor</span>`}</h2>${t.map(row).join('')}</div>`).join('')}`;
+}
+const home = () => view === 'history' ? historyView() : view ? matchView() : (mapSel ? '' : strip()) + queues();
+// ---------- gelen davet ----------
+const faceIcon = id => id ? `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${id}.jpg`)}" alt="">` : '';
+function renderInvite() {
+  const i = S.invites?.[0];
+  put($('ask'), i ? `<div class="got inv" data-k="${esc(i.id)}">${faceIcon(i.icon)}<span><b>${esc(i.name || 'Arkadaşın')}</b>${esc(i.queue)} daveti</span><button data-inv="${esc(i.id)}" aria-label="Reddet"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="yes" data-inv="${esc(i.id)}" data-yes>Katıl</button></div>` : '');
 }
 // Haritanın karttan başlığa büyümesi: destekleyen telefonlarda tarayıcının kendi geçişi.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -685,6 +792,12 @@ document.body.addEventListener('click', async e => {
   const d = b.dataset, c = cs();
   if (d.tab) { tab = d.tab; document.querySelector('main').scrollTop = 0; return render(); }
   if (d.do) return act(d.do);
+  if (d.view !== undefined) return void openView(+d.view || d.view);
+  if (d.pl) { const g = games[view], cur = shownPl < 0 ? g.players.findIndex(p => p.me) : shownPl; shownPl = cur === +d.pl ? 99 : +d.pl; return render(); }
+  if (d.auto !== undefined) { S.auto = !S.auto; render(); return act('auto', { on: S.auto }); }
+  if (d.inv) return act(d.yes !== undefined ? 'invite-accept' : 'invite-decline', { id: d.inv });
+  if (d.dodge !== undefined && c) return sheet('Seçimden çıkılsın mı?', c.custom ? '' : 'LoL kapanıp yeniden açılır. Sıra cezası alırsın, derecelide LP de düşer.',
+    [{ label: 'Seçimden çık', red: true, run: () => { if (cs()) { toast('Çıkılıyor'); act('dodge'); } } }]);
   if (d.map !== undefined) { mapSel = d.map; return go(render); }
   if (d.queue) return act('lobby', { queueId: +d.queue });
   if (d.bot) return botSheet(d.bot, d.team);

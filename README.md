@@ -14,7 +14,10 @@ League of Legends istemcini telefonundan yönet.
 ## Neler yapabilirsin
 
 - Mod seç, sıraya gir, maçı kabul et
-- Arkadaşlarını davet et; özel oyun ve antrenman kur, bot ekle
+- Arkadaşlarını davet et, gelen davete telefondan katıl
+- Antrenman kur, bot ekle
+- Maç bulununca otomatik kabul
+- Son 20 maçın ve ayrıntıları
 - Şampiyon yasakla, seç ve takas et
 - Rünlerini, büyülerini, kostümünü ve rengini ayarla
 

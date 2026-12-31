@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace LeagueAway;
 
 /// <summary>İstemciyi izler, telefona giden durumu üretir ve telefondan gelen komutları uygular.</summary>
-public sealed class Hub(Store store)
+public sealed partial class Hub(Store store)
 {
     public const string PagePrefix = "LoT ";
     readonly ConcurrentDictionary<Guid, Phone> _phones = new();
@@ -51,7 +51,7 @@ public sealed class Hub(Store store)
             catch (Exception e) when (e is HttpRequestException or LcuException or OperationCanceledException or JsonException or InvalidOperationException) { }
             _lcu = null;
             _skinsFor = 0; _skins = null;
-            await Publish("""{"connected":false,"phase":"None"}""");
+            await Publish(Reopening ? """{"connected":false,"phase":"None","reopening":true}""" : """{"connected":false,"phase":"None"}""");
             try { await Task.Delay(2000, ct); } catch (OperationCanceledException) { return; }
         }
     }
@@ -62,6 +62,7 @@ public sealed class Hub(Store store)
         var listener = ListenLoop(lcu, stop.Token);
         try
         {
+            _me = null; _histPhase = ""; _people.Clear(); // başka hesaba geçilmiş olabilir
             _lcu = lcu;
             while (!ct.IsCancellationRequested)
             {
@@ -114,6 +115,7 @@ public sealed class Hub(Store store)
                     && S(q, "gameMode") != "TFT" && S(q, "category") == "PvP"),
                 "id", "name", "description", "gameMode", "gameSelectModeGroup")
         };
+        _queueNames = queues.DistinctBy(q => I(q, "id")).ToDictionary(q => I(q, "id"), q => S(q, "description") is { Length: > 0 } d ? d : S(q, "name"));
         _static = data;
         _staticFresh = true;
         store.Write("static.json", data);
@@ -267,7 +269,13 @@ public sealed class Hub(Store store)
     async Task<JsonObject> BuildState(Lcu lcu)
     {
         var phase = (await lcu.Get("/lol-gameflow/v1/gameflow-phase"))?.ToString() ?? "None";
-        var st = new JsonObject { ["connected"] = true, ["phase"] = phase };
+        var st = new JsonObject { ["connected"] = true, ["phase"] = phase, ["auto"] = store.AutoAccept };
+        if (_staticFresh) KeepHistory(lcu, phase); // kuyruk adları yüklendikten sonra
+        if (phase is not ("ChampSelect" or "GameStart" or "InProgress" or "Reconnect"))
+        {
+            st["me"] = await Profile(lcu);
+            if (phase != "ReadyCheck") st["invites"] = await Invites(lcu);
+        }
 
         if (phase is "Lobby" or "Matchmaking" or "ReadyCheck")
         {
@@ -309,8 +317,14 @@ public sealed class Hub(Store store)
                 st["search"]!["penalty"] = wait;
             }
         }
+        if (phase != "ReadyCheck") _readyLook = null;
         if (phase == "ReadyCheck" && await lcu.TryGet("/lol-matchmaking/v1/ready-check") is { } ready)
-            st["ready"] = Copy(ready, "state", "playerResponse", "timer");
+        {
+            var r = Copy(ready, "state", "playerResponse", "timer");
+            await AutoAccept(lcu, r);
+            r["look"] = await ReadyLook(lcu);
+            st["ready"] = r;
+        }
 
         if (phase == "ChampSelect" && await lcu.TryGet("/lol-champ-select/v1/session") is { } cs)
             st["cs"] = await BuildChampSelect(lcu, cs);
@@ -484,6 +498,7 @@ public sealed class Hub(Store store)
             ["position"] = S(me, "assignedPosition"),
             ["myTeam"] = Team("myTeam"),
             ["theirTeam"] = Team("theirTeam"),
+            ["custom"] = B(s, "isCustomGame"),
             ["hasBans"] = Actions(s).Any(a => S(a, "type") == "ban"),
             ["bans"] = new JsonArray(bans.Select(b => (JsonNode)b).ToArray()),
             ["pickable"] = (await lcu.TryGet("/lol-champ-select/v1/pickable-champion-ids"))?.DeepClone(),
@@ -516,6 +531,7 @@ public sealed class Hub(Store store)
     {
         if (state == _state) return;
         Volatile.Write(ref _state, state);
+        SetAlert(state);
         await Broadcast(state);
     }
 
@@ -596,6 +612,7 @@ public sealed class Hub(Store store)
         if (name == "preset-save") { SavePreset(a); return store.Presets(); }
         if (name == "preset-delete") { store.DeletePreset(S(a, "id")); return store.Presets(); }
 
+        if (name == "auto") { store.SetAuto(B(a, "on")); Wake(); return null; }
         var lcu = _lcu ?? throw new LcuException(503, "LoL istemcisi açık değil.");
         try
         {
@@ -603,24 +620,27 @@ public sealed class Hub(Store store)
             {
                 case "lobby": await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject { ["queueId"] = I(a, "queueId") }); return null;
                 case "invite": await Invite(lcu, S(a, "id")); return null;
+                case "invite-accept": await Answer(lcu, S(a, "id"), true); return null;
+                case "invite-decline": await Answer(lcu, S(a, "id"), false); return null;
+                case "history": return await History(lcu);
+                case "game": return await Game(lcu, (long)Num(a, "id"));
+                case "dodge": await Dodge(lcu); return null;
                 case "side":
                     await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby/team/" + (S(a, "team") == "200" ? "TEAM2" : "TEAM1"));
                     return null;
                 case "practice":
-                case "custom":
-                    bool train = name == "practice"; int kind = train ? 3140 : 3110; // 3110: yasaklı ve sıralı seçim
                     await lcu.Send(HttpMethod.Post, "/lol-lobby/v2/lobby", new JsonObject
                     {
-                        ["queueId"] = kind, // bu olmadan INVALID_LOBBY dönüyor
+                        ["queueId"] = 3140, // bu olmadan INVALID_LOBBY dönüyor
                         ["isCustom"] = true,
                         ["customGameLobby"] = new JsonObject
                         {
-                            ["lobbyName"] = (train ? "Antrenman " : "Oyun ") + Random.Shared.Next(100000, 999999), // LoL "Özel oyun 123456" adını reddediyor; adlar sunucuda benzersiz olmalı
-                            ["lobbyPassword"] = train ? "" : Random.Shared.Next(100000, 999999).ToString(), // yabancı girmesin; davet edilen parola girmez
+                            ["lobbyName"] = "Antrenman " + Random.Shared.Next(100000, 999999), // adlar sunucuda benzersiz olmalı
+                            ["lobbyPassword"] = "",
                             ["configuration"] = new JsonObject
                             {
-                                ["gameMode"] = train ? "PRACTICETOOL" : "CLASSIC", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
-                                ["mutators"] = new JsonObject { ["id"] = kind }, ["spectatorPolicy"] = "NotAllowed", ["teamSize"] = 5
+                                ["gameMode"] = "PRACTICETOOL", ["gameMutator"] = "", ["gameServerRegion"] = "", ["mapId"] = 11,
+                                ["mutators"] = new JsonObject { ["id"] = 3140 }, ["spectatorPolicy"] = "NotAllowed", ["teamSize"] = 5
                             }
                         }
                     });

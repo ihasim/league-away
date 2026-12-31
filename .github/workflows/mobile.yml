@@ -49,7 +49,7 @@ jobs:
         run: |
           cd mobile/ios
           app() { # sdk target klasör
-            mkdir -p "$3"; xcrun -sdk $1 swiftc -O -swift-version 5 -parse-as-library -target $2 App.swift -o "$3/LeagueAway"
+            mkdir -p "$3"; xcrun -sdk $1 swiftc -O -swift-version 5 -parse-as-library -target $2 App.swift Watcher.swift -o "$3/LeagueAway"
             cp Info.plist ../shared/connect.html "$3/"; printf 'APPL????' > "$3/PkgInfo"
             sips -z 120 120 ../../src/wwwroot/icon.png --out "$3/AppIcon60x60@2x.png" >/dev/null; sips -z 180 180 ../../src/wwwroot/icon.png --out "$3/AppIcon60x60@3x.png" >/dev/null
           }
@@ -68,6 +68,7 @@ jobs:
           xcrun simctl launch $D com.leagueaway.app; sleep 12; xcrun simctl io $D screenshot ios-1-kod.png
           xcrun simctl terminate $D com.leagueaway.app
           xcrun simctl launch $D com.leagueaway.app -testcode 135790; sleep 25; xcrun simctl io $D screenshot ios-2-bagli.png
+          xcrun simctl launch $D com.apple.Preferences; for i in $(seq 1 75); do grep -q "POST /api/do/accept 200" pc.log && break; sleep 1; done; echo "arka planda yanit: $i sn"; grep "api/alert\|do/accept" pc.log; grep -q "POST /api/do/accept 200" pc.log
           xcrun simctl terminate $D com.leagueaway.app; echo --- >> pc.log
           xcrun simctl launch $D com.leagueaway.app; sleep 12; xcrun simctl io $D screenshot ios-3-tekrar.png
           sort pc.log | uniq -c; grep -q 'POST /api/code 200' pc.log; grep -q 'GET / 200' pc.log

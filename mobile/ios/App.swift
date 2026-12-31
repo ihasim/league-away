@@ -14,6 +14,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = MainController()
         w.makeKeyAndVisible()
         window = w
+        Watcher.shared.setUp()
         return true
     }
 }
@@ -164,6 +165,7 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
         store.set(host, forKey: "host"); store.set(token, forKey: "token")
         allowed = host; skipSaved = false
         web.load(URLRequest(url: url))
+        Watcher.shared.askPermission()
     }
 
     // MARK: ağ
