@@ -1,0 +1,33 @@
+# Elle başlatılır: iPhone uygulamasını imzalayıp TestFlight'a yükler. Kendiliğinden hiç çalışmaz.
+name: testflight
+on:
+  workflow_dispatch:
+    inputs:
+      yukle:
+        description: "TestFlight'a yükle (işaretsizse yalnızca imzasız derleme denemesi)"
+        type: boolean
+        default: false
+permissions: { contents: read }
+concurrency: { group: testflight, cancel-in-progress: false }
+jobs:
+  deneme:
+    if: ${{ !inputs.yukle }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash mobile/ios/testflight.sh deneme
+  yukle:
+    if: ${{ inputs.yukle && github.ref == 'refs/heads/main' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash mobile/ios/testflight.sh yukle
+        env:
+          APPLE_CERT: ${{ secrets.APPLE_CERT }}
+          APPLE_CERT_PASS: ${{ secrets.APPLE_CERT_PASS }}
+          APPLE_PROFILE: ${{ secrets.APPLE_PROFILE }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
