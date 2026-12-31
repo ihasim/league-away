@@ -279,11 +279,13 @@ function render() {
   }
 }
 
+/** Bu takımdan, son 10 maçta da seninle oynamış olanlar. */
+const knownRows = list => list?.length ? `<div class="known" data-k="known">${list.map(p => `<button data-k="${esc(p.name)}" data-view="${p.game}">${p.champion ? champImg(p.champion) : ''}<b>${esc(p.name)}</b><span>${p.ago === 1 ? 'önceki maçta' : p.ago + ' maç önce'} takımındaydı</span></button>`).join('')}</div>` : '';
 function inGame() {
   const g = S.game || {}, q = D?.queues.find(x => x.id === g.queueId);
   const mode = g.queueId === 3140 ? 'Antrenman modu' : g.queueId >= 3100 && g.queueId < 3200 ? 'Özel oyun' : q?.description || q?.name || '';
   return `<div class="ingame" data-k="game">${profileBtn()}<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
-    <h1>${g.loading ? 'Oyun yükleniyor' : 'Oyunda'}</h1>${mode ? `<p>${esc(mode)}</p>` : ''}</div>`;
+    <h1>${g.loading ? 'Oyun yükleniyor' : 'Oyunda'}</h1>${mode ? `<p>${esc(mode)}</p>` : ''}${knownRows(g.known)}</div>`;
 }
 
 /** Bütün ekranın arkasındaki görsel; boşsa sade zemin. */

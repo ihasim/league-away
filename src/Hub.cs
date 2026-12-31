@@ -284,6 +284,7 @@ public sealed partial class Hub(Store store)
             {
                 var cfg = lobby["gameConfig"];
                 var me = lobby["localMember"];
+                _partyIds = (lobby["members"] as JsonArray ?? []).Select(m => S(m, "puuid")).ToHashSet();
                 st["lobby"] = new JsonObject
                 {
                     ["queueId"] = I(cfg, "queueId"),
@@ -330,7 +331,7 @@ public sealed partial class Hub(Store store)
         else { _skinsFor = 0; _skins = null; }
 
         if (phase is "GameStart" or "InProgress" or "Reconnect") st["game"] = await BuildGame(lcu);
-        else if (phase != "ChampSelect") { _game = null; _startedAt = 0; _gameSeen = 0; _skinAsked = false; }
+        else if (phase != "ChampSelect") { if (_game is not null || _gameSeen != 0) ForgetKnown(); _game = null; _startedAt = 0; _gameSeen = 0; _skinAsked = false; }
 
         if (await lcu.TryGet("/lol-perks/v1/pages") is JsonArray pages)
             st["pages"] = Pick(pages, "id", "name", "current", "isEditable", "isValid", "primaryStyleId", "subStyleId", "selectedPerkIds");
@@ -373,6 +374,7 @@ public sealed partial class Hub(Store store)
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { } // oyun daha yükleniyor
         }
         var g = (JsonObject)(_game ?? new JsonObject()).DeepClone();
+        g["known"] = Known(lcu);
         g["startedAt"] = _startedAt;
         g["loading"] = _startedAt == 0 && now - _gameSeen < 360_000;
         return g;
