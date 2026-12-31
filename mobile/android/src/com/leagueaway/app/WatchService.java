@@ -73,8 +73,7 @@ public class WatchService extends Service {
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        Notification n = builder(WAIT).setContentTitle("Maç bekleniyor").setContentIntent(openApp()).setOngoing(true).build();
-        if (Build.VERSION.SDK_INT >= 29) startForeground(WAIT_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); else startForeground(WAIT_ID, n);
+        waiting();
         running = this;
         String answer = i == null ? null : i.getAction();
         if ("accept".equals(answer) || "decline".equals(answer)) reply(answer);
@@ -117,19 +116,25 @@ public class WatchService extends Service {
         if (stopped) return;
         // Sıradayken telefon uyumasın ki bildirim gecikmesin; diğer zamanlarda pil harcamaz.
         hold("Matchmaking".equals(s) || "ReadyCheck".equals(s) || "ask".equals(s));
-        if (!"ask".equals(s)) { notes.cancel(FOUND_ID); return; }
-        notes.notify(FOUND_ID, builder(FOUND).setContentTitle("Maç bulundu").setContentText("Kabul ediyor musun?")
+        if (!"ask".equals(s)) { waiting(); return; }
+        front(FOUND_ID, builder(FOUND).setContentTitle("Maç bulundu").setContentText("Kabul ediyor musun?")
                 .setCategory(Notification.CATEGORY_CALL).setPriority(Notification.PRIORITY_MAX).setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setVibrate(new long[]{0, 400, 150, 400, 150, 400}).setAutoCancel(true).setContentIntent(openApp())
                 .addAction(button("Reddet", "decline", 1)).addAction(button("Kabul et", "accept", 2)).build());
     }
 
+    private void waiting() { front(WAIT_ID, builder(WAIT).setContentTitle("Maç bekleniyor").setContentIntent(openApp()).setOngoing(true).build()); }
+
+    /** Tek bildirim durur: ikisi birden olunca Android onları katlayıp düğmeleri saklıyor. */
+    private void front(int id, Notification n) {
+        if (Build.VERSION.SDK_INT >= 29) startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE); else startForeground(id, n);
+    }
+
     private void reply(String answer) {
-        notes.cancel(FOUND_ID);
         new Thread(() -> {
             Reply r = call("/api/do/" + answer, "{}", 6000);
             if (r.code == 200 || stopped) return;
-            main.post(() -> notes.notify(FOUND_ID, builder(FOUND).setContentTitle("Yanıt gönderilemedi").setContentText("Uygulamayı aç").setAutoCancel(true).setContentIntent(openApp()).build()));
+            main.post(() -> { if (!stopped) front(FOUND_ID, builder(FOUND).setContentTitle("Yanıt gönderilemedi").setContentText("Uygulamayı aç").setAutoCancel(true).setContentIntent(openApp()).build()); });
         }).start();
     }
 
