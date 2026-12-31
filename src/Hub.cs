@@ -271,11 +271,11 @@ public sealed partial class Hub(Store store)
         var phase = (await lcu.Get("/lol-gameflow/v1/gameflow-phase"))?.ToString() ?? "None";
         var st = new JsonObject { ["connected"] = true, ["phase"] = phase, ["auto"] = store.AutoAccept };
         if (_staticFresh) KeepHistory(lcu, phase); // kuyruk adları yüklendikten sonra
-        if (phase is "GameStart" or "InProgress") st["me"] = await Profile(lcu); // oyunda da son maçlara bakılabilsin
+        if (phase is "GameStart" or "InProgress") { st["me"] = await Profile(lcu); st["chat"] = await ChatState(lcu); } // oyunda da son maçlara bakılabilsin, yazışılabilsin
         else if (phase is not ("ChampSelect" or "Reconnect"))
         {
             st["me"] = await Profile(lcu);
-            if (phase != "ReadyCheck") st["invites"] = await Invites(lcu);
+            if (phase != "ReadyCheck") { st["invites"] = await Invites(lcu); st["chat"] = await ChatState(lcu); }
         }
 
         if (phase is "Lobby" or "Matchmaking" or "ReadyCheck")
@@ -298,7 +298,8 @@ public sealed partial class Hub(Store store)
                     ["canStart"] = B(lobby, "canStartActivity"),
                     ["first"] = S(me, "firstPositionPreference"),
                     ["second"] = S(me, "secondPositionPreference"),
-                    ["party"] = await Party(lcu, lobby)
+                    ["party"] = await Party(lcu, lobby),
+                    ["chat"] = await LobbyChat(lcu, lobby)
                 };
                 if (B(me, "allowedInviteOthers")) st["friends"] = Friends(await lcu.TryGet("/lol-chat/v1/friends"), lobby);
                 if (B(cfg, "isCustom"))
@@ -623,6 +624,10 @@ public sealed partial class Hub(Store store)
                 case "invite": await Invite(lcu, S(a, "id")); return null;
                 case "invite-accept": await Answer(lcu, S(a, "id"), true); return null;
                 case "invite-decline": await Answer(lcu, S(a, "id"), false); return null;
+                case "chats": return await Chats(lcu);
+                case "say-lobby": return await SayLobby(lcu, S(a, "text"));
+                case "chat": return await Chat(lcu, S(a, "id"));
+                case "say": return await Say(lcu, S(a, "id"), S(a, "text"));
                 case "history": return await History(lcu);
                 case "game": return await Game(lcu, (long)Num(a, "id"));
                 case "dodge": await Dodge(lcu); return null;

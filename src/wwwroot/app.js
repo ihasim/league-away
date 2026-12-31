@@ -105,7 +105,10 @@ function transition(old) {
   if (S.phase === 'ReadyCheck' && old.phase !== 'ReadyCheck') { tab = 'play'; closeSheet(); buzz([300, 120, 300, 120, 300]); }
   if (now && !was) { board = false; closeSheet(); tab = 'champs'; $('q').value = ''; picked = 0; spellOpen = -1; }
   if (!S.lobby) roleSlot = 'first';
-  if (S.lobby || !['None', 'GameStart', 'InProgress', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
+  if (inChat() ? ['ReadyCheck', 'ChampSelect', 'Reconnect'].includes(S.phase) || view === 'lobby' && !S.lobby?.chat : S.lobby || !['None', 'GameStart', 'InProgress', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
+  const word = S.lobby?.chat?.at(-1); if (word && !word.mine && view !== 'lobby' && old.lobby?.chat && word.id !== old.lobby.chat.at(-1)?.id) buzz([120]);
+  if (S.chat?.unread > (old.chat?.unread ?? 99)) buzz([120]);
+  if ((view === 'chats' || chatId()) && !document.hidden && !sending && (S.chat?.last !== old.chat?.last || Date.now() - chatAt > 5000)) loadChat();
   if (S.invites?.some(i => !old.invites?.some(o => o.id === i.id))) buzz([200, 100, 200]);
   if (!now && was) { tab = 'play'; closeSheet(); }
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
@@ -261,7 +264,7 @@ function render() {
   for (const k of ['play', 'champs', 'runes', 'skins']) $(k).hidden = k !== shown;
   const inPlay = usable && shown === 'play' && S.connected, game = inPlay && gaming && !view;
   $('bg').className = game ? 'game' : '';
-  backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
+  backdrop(game && S.game?.champion ? (S.game.art ? img(S.game.art) : splash(S.game.champion)) : inPlay && !view && S.lobby && ['Lobby', 'Matchmaking', 'ReadyCheck'].includes(S.phase) ? img(`${GM}${PARTY[mapOf(D?.queues.find(q => q.id === S.lobby.queueId)).id]}/img/parties-background.jpg`) : '');
   renderHead(c, usable);
   if (c || !usable) renderAsk(usable ? c : null); else renderInvite();
   if ($('flist')) { if (usable && S.friends) put($('flist'), friendList()); else closeSheet(); }
@@ -284,7 +287,7 @@ const knownRows = list => list?.length ? `<div class="known" data-k="known">${li
 function inGame() {
   const g = S.game || {}, q = D?.queues.find(x => x.id === g.queueId);
   const mode = g.queueId === 3140 ? 'Antrenman modu' : g.queueId >= 3100 && g.queueId < 3200 ? 'Özel oyun' : q?.description || q?.name || '';
-  return `<div class="ingame" data-k="game">${profileBtn()}<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
+  return `<div class="ingame" data-k="game">${chatBtn()}${profileBtn()}<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/><circle id="hand" cx="100" cy="100" r="96"/></svg><div class="clock" id="gtime"></div></div>
     <h1>${g.loading ? 'Oyun yükleniyor' : 'Oyunda'}</h1>${mode ? `<p>${esc(mode)}</p>` : ''}${knownRows(g.known)}</div>`;
 }
 
@@ -315,7 +318,7 @@ function renderHead(c, usable) {
   const h = $('head');
   if (!c || !usable) {
     h.className = '';
-    put(h, `<div class="status"><b class="brand">${LOGO}</b><span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
+    put(h, `<div class="status"><b class="brand">${LOGO}</b>${usable ? chatBtn() : ''}<span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
     return showPing();
   }
   const [text, cls] = headline(c);
@@ -394,6 +397,7 @@ function renderPlay(usable) {
   const p = S.phase;
   if (p === 'ReadyCheck') return put(el, READY), readyPlay();
   if (p === 'ChampSelect') return put(el, empty('Şampiyon seçimi yükleniyor', ''));
+  if (inChat()) return put(el, home());
   if (p === 'GameStart' || p === 'InProgress') return put(el, view ? home() : inGame()), tick();
   if (p === 'Reconnect') return put(el, empty('Oyundan düştün', 'Bilgisayarın başına geç.'));
   if (p === 'WaitingForStats' || p === 'PreEndOfGame' || p === 'EndOfGame') return put(el, view ? home() : empty('Oyun bitti', '') + home());
@@ -401,7 +405,7 @@ function renderPlay(usable) {
   if (!L) return put(el, home());
   if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
     return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
-      <button class="big alt" data-do="cancel">Aramayı durdur</button>${autoBtn()}</div>`), tick();
+      <button class="big alt" data-do="cancel">Aramayı durdur</button>${autoBtn()}${lobbyTalk()}</div>`), tick();
   }
   const queue = D?.queues.find(q => q.id === L.queueId), name = L.practice ? 'Antrenman modu' : L.custom ? 'Özel oyun' : queue?.description || 'Lobi';
   const pen = S.search?.penalty || 0;
@@ -418,7 +422,7 @@ function renderPlay(usable) {
     ${L.maxMembers > 1 && !L.custom ? `<div class="party">${Array.from({ length: Math.min(4, L.maxMembers - 1) }, (_, i) => rest[i]
       ? `<div class="mate" data-k="m">${medal(rest[i])}${nick(rest[i])}${L.positions ? `<span>${[rest[i].first, rest[i].second].filter(v => POS[v]).map(v => roleImg(v)).join('')}</span>` : ''}</div>`
       : S.friends ? `<button class="mate" data-k="i" data-invites aria-label="Arkadaş davet et"><div class="medal none"><i>+</i></div>${i === rest.length ? '<b>Davet et</b>' : ''}</button>` : '<div class="mate" data-k="e"><div class="medal none"></div></div>').join('')}</div>` : ''}
-    ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}</div>`);
+    ${L.slots ? '<p class="muted" data-k="slots">Şampiyon LoL’de ayarladığın gibi kalır.</p>' : ''}${lobbyTalk()}</div>`);
   if (L.custom) playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="start" ${L.leader ? '' : 'disabled'}>${L.leader ? 'Başlat' : 'Lider başlatacak'}</button>`;
   else playBar = `<button class="big alt side" data-do="leave">Çık</button><button class="big" data-do="search" ${L.leader && L.canStart && !pen ? '' : 'disabled'}>${pen ? 'Sıra cezası ' + mmss(pen) : !L.leader ? 'Lider başlatacak' : roles ? 'Maç ara' : 'Rol seç'}</button>`;
 }
@@ -499,9 +503,10 @@ async function read(name, body = {}) {
 async function openView(v) {
   const box = document.querySelector('main'); if (view === 'history') listAt = box.scrollTop;
   const top = v === 'history' && view ? listAt : 0; // maçtan dönünce listede kaldığın yer
-  view = v; shownPl = -1;
-  go(() => { render(); box.scrollTop = top; });
-  if (v === 'history') { const j = await read('history'); if (Array.isArray(j) || !Array.isArray(hist)) hist = j; }
+  view = v; shownPl = -1; endOf = '';
+  go(() => { render(); box.scrollTop = top; if (inChat()) { endOf = ''; toEnd(); } });
+  if (v === 'chats' || chatId()) await loadChat();
+  else if (v === 'history') { const j = await read('history'); if (Array.isArray(j) || !Array.isArray(hist)) hist = j; }
   else if (v && !games[v]?.players) games[v] = await read('game', { id: v });
   if (view === v) render();
 }
@@ -541,7 +546,92 @@ function matchView() {
   return `<div class="mhero ${tone(me.result)}" data-k="hero"><img class="art" src="${splash(me.champion)}" alt="">${backBtn('history')}<div><h1>${verdict(me.result)}</h1><p>${esc(g.queue)} · ${mmss(g.length)} · ${ago(g.at)}</p></div></div>
     ${teams.map((t, i) => `<div class="mteam ${tone(t[0].result)}" data-k="t${i}"><h2>${arena ? verdict(t[0].result) : t.includes(me) ? 'Takımın' : 'Rakip'}${arena ? '' : `<span>${t.reduce((n, p) => n + p.k, 0)} skor</span>`}</h2>${t.map(row).join('')}</div>`).join('')}`;
 }
-const home = () => view === 'history' ? historyView() : view ? matchView() : (mapSel ? '' : strip()) + queues();
+const home = () => view === 'history' ? historyView() : view === 'chats' ? chatsView() : view === 'lobby' ? lobbyChatView() : chatId() ? chatView() : view ? matchView() : (mapSel ? '' : strip()) + queues();
+// ---------- sohbet ----------
+let chats = null, talks = {}, chatSeq = 0, chatAt = 0, sending = null; // sending: LoL'den yanıtı beklenen mesaj
+const chatId = () => String(view).startsWith('chat:') ? view.slice(5) : '';
+const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4c5 0 9 3.200 9 7.300s-4 7.300-9 7.300c-1 0-2-.1-2.900-.4L4.500 20.500l1.100-3.700C4 15.400 3 13.500 3 11.300 3 7.200 7 4 12 4z"/></svg>';
+const chatBtn = () => S.chat ? `<button class="talk" data-k="talk" data-view="chats" aria-label="Arkadaşlarla sohbet${S.chat.unread ? `, ${S.chat.unread} yeni` : ''}">${BUBBLE}${S.chat.unread ? `<em>${S.chat.unread}</em>` : ''}</button>` : '';
+const inChat = () => view === 'chats' || view === 'lobby' || !!chatId();
+const chatState = p => p.state === 'offline' ? 'Çevrimdışı' : p.other ? esc(p.other) : p.state === 'mobile' ? 'Telefonda' : p.state === 'dnd' && !p.game ? 'Meşgul' : friendState({ game: p.game, away: p.state === 'away' });
+const chatTone = p => p.state === 'offline' ? 'off' : p.state === 'chat' ? '' : p.state === 'dnd' ? 'busy' : 'away';
+const chatFace = p => `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${p.icon}.jpg`)}" alt="">`;
+/** Açık olan sohbet sayfasını tazeler. Geç gelen eski yanıt yenisinin üstüne yazmaz. */
+async function loadChat() {
+  const v = view, id = chatId(), n = ++chatSeq; chatAt = Date.now();
+  const j = await read(id ? 'chat' : 'chats', { id });
+  if (n !== chatSeq || v !== view) return;
+  if (id) { if (j?.list || !talks[id]?.list) talks[id] = j; } else if (Array.isArray(j) || !Array.isArray(chats)) chats = j;
+  render(); if (id) toEnd();
+}
+/** Mesaj listesi ve yazma kutusu; arkadaş ve lobi sohbeti aynı görünür. */
+function talkBox(list, id) {
+  playBar = `<div class="say" data-k="say-${esc(id)}"><input id="msg" maxlength="500" placeholder="Mesaj yaz" autocomplete="off" enterkeyhint="send" aria-label="Mesaj yaz"><button data-say aria-label="Gönder"><svg viewBox="0 0 24 24"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg></button></div>`;
+  let last = 0, by = '';
+  const rows = list.map(m => { // saat, yalnızca arada yarım saatten uzun boşluk varsa
+    const gap = m.at - last > 18e5, name = !m.mine && m.name && (gap || m.name !== by); last = m.at; by = m.mine ? '' : m.name;
+    return (gap ? `<time data-k="t${esc(m.id)}">${when(m.at)}</time>` : '') + (name ? `<b data-k="n${esc(m.id)}">${esc(m.name)}</b>` : '') + `<p class="${m.mine ? 'mine' : ''}" data-k="${esc(m.id)}">${esc(m.text)}</p>`;
+  });
+  if (sending?.id === id) rows.push(`<p class="mine wait" data-k="wait">${esc(sending.text)}</p>`);
+  return `<div class="talkbox" data-k="talk">${rows.join('')}</div>`;
+}
+let lobbySeen = '';
+function lobbyChatView() {
+  const list = S.lobby?.chat || []; lobbySeen = list.at(-1)?.id || lobbySeen;
+  queueMicrotask(toEnd);
+  return `<div class="vtop who" data-k="top">${backBtn('')}<h1>Lobi sohbeti</h1></div>` + talkBox(list, 'lobby');
+}
+/** Lobide davet yerlerinin altındaki kart: son iki mesaj, dokununca lobi sohbeti. */
+function lobbyTalk() {
+  const list = S.lobby?.chat; if (!list) return '';
+  const last = list.at(-1), fresh = last && !last.mine && last.id !== lobbySeen;
+  return `<button class="ltalk" data-k="ltalk" data-view="lobby" aria-label="Lobi sohbeti${fresh ? ', yeni mesaj' : ''}">${BUBBLE}<span>${list.slice(-2).map(m => `<span>${m.mine ? '' : `<b>${esc(m.name)}</b> `}${esc(m.text)}</span>`).join('') || 'Lobi sohbeti'}</span>${fresh ? '<i class="new"></i>' : ''}</button>`;
+}
+let endOf = '';
+function toEnd() { // yeni mesaj gelince ya da sohbet açılınca en alta
+  const id = view === 'lobby' ? 'lobby' : chatId(), list = id === 'lobby' ? S.lobby?.chat : talks[id]?.list, key = id + (list?.at(-1)?.id || '') + (sending?.text || '');
+  if (key === endOf) return;
+  endOf = key; const m = document.querySelector('main'); m.scrollTop = m.scrollHeight;
+}
+function chatsView() {
+  const top = `<div class="vtop" data-k="top">${backBtn('')}<h1>Sohbet</h1></div>`;
+  if (!chats) return top + empty('Yükleniyor', '');
+  if (chats.error) return top + empty('Sohbet açılamadı', esc(chats.error));
+  if (!chats.length) return top + empty('Arkadaş listen boş', '');
+  return top + `<div class="matches" data-k="chats">${chats.map(p => `<button class="match pal ${chatTone(p)}" data-k="${esc(p.id)}" data-view="chat:${esc(p.id)}"><span class="mface">${chatFace(p)}</span><span class="mid"><b>${esc(p.name)}</b><span>${chatState(p)}</span></span>${p.unread ? '<i class="new" role="img" aria-label="Yeni mesaj"></i>' : ''}</button>`).join('')}</div>`;
+}
+const clock = t => new Date(t).toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' });
+const when = t => {
+  const day = x => new Date(x).setHours(0, 0, 0, 0), d = Math.round((day(Date.now()) - day(t)) / 864e5);
+  return (d === 0 ? '' : d === 1 ? 'Dün ' : new Date(t).toLocaleDateString('tr', { day: 'numeric', month: 'long' }) + ' ') + clock(t);
+};
+function chatView() {
+  const id = chatId(), t = talks[id], p = t?.who || (Array.isArray(chats) && chats.find(x => x.id === id));
+  const top = `<div class="vtop who ${p ? chatTone(p) : ''}" data-k="top">${backBtn('chats')}${p ? `<span class="mface">${chatFace(p)}</span><div><h1>${esc(p.name)}</h1><span>${chatState(p)}</span></div>` : ''}</div>`;
+  if (!t) return top + empty('Yükleniyor', '');
+  if (!t.list) return top + empty('Sohbet açılamadı', esc(t.error));
+  return top + talkBox(t.list, id);
+}
+async function say() {
+  const lobby = view === 'lobby', id = lobby ? 'lobby' : chatId(), box = $('msg'), text = box?.value.trim();
+  if (!id || !text || sending) return;
+  sending = { id, text }; box.value = ''; ++chatSeq; render(); toEnd(); // yoldaki tazelemeler eskidi
+  const j = await read(lobby ? 'say-lobby' : 'say', { id, text }); ++chatSeq; sending = null;
+  if (lobby && j?.id) { const l = S.lobby?.chat; if (l && !l.some(m => m.id === j.id)) l.push(j); }
+  else if (j?.list) talks[id] = j;
+  else { toast(j?.error || 'Mesaj gönderilemedi.', true); if ((lobby ? view === 'lobby' : chatId() === id) && $('msg') && !$('msg').value) $('msg').value = text; }
+  render(); toEnd();
+}
+document.addEventListener('keydown', e => { if (e.target.id === 'msg' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); say(); } });
+document.addEventListener('pointerdown', e => { if (e.target.closest('[data-say]')) e.preventDefault(); }); // klavye kapanmasın
+// iPhone klavyeyi sayfanın üstüne bindiriyor; sohbet klavyenin üstünde kalan yere sığsın.
+window.visualViewport?.addEventListener('resize', () => {
+  const v = window.visualViewport, on = !!$('msg'), open = on && v.scale < 1.05 && innerHeight - v.height > 100;
+  document.body.style.height = open ? v.height + 'px' : ''; document.body.classList.toggle('kb', open || on && document.activeElement?.id === 'msg');
+  if (open) scrollTo(0, 0);
+  if (on) { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }
+});
+document.addEventListener('focusout', e => { if (e.target.id === 'msg') document.body.classList.remove('kb'); });
 // ---------- gelen davet ----------
 const faceIcon = id => id ? `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${id}.jpg`)}" alt="">` : '';
 function renderInvite() {
@@ -774,6 +864,7 @@ document.body.addEventListener('click', async e => {
   if (d.do) return act(d.do);
   if (d.view !== undefined) return void openView(+d.view || d.view);
   if (d.pl) { const g = games[view], cur = shownPl < 0 ? g.players.findIndex(p => p.me) : shownPl; shownPl = cur === +d.pl ? 99 : +d.pl; return render(); }
+  if (d.say !== undefined) return say();
   if (d.auto !== undefined) { S.auto = !S.auto; render(); return act('auto', { on: S.auto }); }
   if (d.inv) return act(d.yes !== undefined ? 'invite-accept' : 'invite-decline', { id: d.inv });
   if (d.dodge !== undefined && c) return sheet('Seçimden çıkılsın mı?', c.custom ? '' : 'LoL kapanıp yeniden açılır. Sıra cezası alırsın, derecelide LP de düşer.',

@@ -44,6 +44,14 @@ JsonObject Game(int n, bool all)
         }).ToArray())
     };
 }
+int msgNo = 0;
+JsonNode Msg(string from, string body, double minutesAgo, bool old = false, string type = "chat") => new JsonObject { ["id"] = "m" + ++msgNo, ["type"] = type, ["fromPuuid"] = from, ["fromSummonerId"] = 0, ["body"] = body, ["isHistorical"] = old, ["timestamp"] = DateTime.UtcNow.AddMinutes(-minutesAgo).ToString("yyyy-MM-ddTHH:mm:ss.fffZ") };
+var talks = new Dictionary<string, List<JsonNode>>
+{
+    ["f71@eu1.pvp.net"] = [Msg("f71", "Akşam giriyor musun", 1500, true), Msg("p0", "Girerim 9 gibi", 1498, true), Msg("f71", "Tamam bekliyorum", 1497, true), Msg("p0", "Geldim, lobi kuruyorum", 40, true)],
+    ["f72@eu1.pvp.net"] = [Msg("p0", "Naber", 3000, true), Msg("f72", "İyi <b>sen</b> & ben", 2990, true)],
+    ["lobi"] = [Msg("p1", "joined_room", 1, false, "system")]
+};
 var gate = new object();
 DateTime started = default; string phase = "None"; JsonObject lobby = null, session = null, ready = null; bool canAdd = true, stuck = false; int nextPage = 100;
 var pages = new JsonArray(Page(1, "Benim Sayfam", 8100, 8300, [8112, 8139, 8138, 8135, 8304, 8345, 5008, 5008, 5001]));
@@ -117,6 +125,9 @@ app.Run(async c =>
                 session["timer"] = Timer("FINALIZATION", 4000);
                 _ = Task.Run(async () => { await Task.Delay(3800); int k = (int)Me()["selectedSkinId"]; Me()["selectedSkinId"] = 103027; await Task.Delay(200); log.Enqueue($"FLIP once={k} oyuna={(int)Me()["selectedSkinId"]}"); phase = "InProgress"; session = null; started = DateTime.UtcNow; });
                 break;
+            case "word": talks["f72@eu1.pvp.net"].Add(Msg("f72", "Geliyor musun?", 0)); break;
+            case "words": for (int k = 0; k < 25; k++) talks["f71@eu1.pvp.net"].Add(Msg(k % 2 == 0 ? "f71" : "p0", "Deneme mesajı " + k, 0)); break;
+            case "lword": talks["lobi"].Add(Msg("p1", "Hangi koridoru alıyorsun?", 0)); talks["lobi"].Add(Msg("p2", "Ben ormandayım, siz seçin", 0)); break;
             case "known": foes = new JsonArray(new[] { ("x8", 99), ("f71", 22), ("y1", 11) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); team = new JsonArray(new[] { ("p0", 64), ("x1", 103), ("x3", 51), ("x5", 157), ("x2", 86) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); break;
             case "friend": team = new JsonArray(new[] { ("p0", 64), ("p1", 103), ("x1", 51) }.Select(x => (JsonNode)new JsonObject { ["puuid"] = x.Item1, ["championId"] = x.Item2 }).ToArray()); break;
             case "home": phase = "None"; lobby = null; session = null; started = default; break;
@@ -187,8 +198,18 @@ app.Run(async c =>
             case "POST /lol-lobby/v2/lobby/team/TEAM1": case "POST /lol-lobby/v2/lobby/team/TEAM2":
                 string to = p[^1] == '1' ? "100" : "200"; var from = lobby["gameConfig"]["customTeam" + (to == "100" ? "200" : "100")].AsArray(); var mine = from.FirstOrDefault(x => (string)x["puuid"] == "p0");
                 if (mine is not null) { from.Remove(mine); lobby["gameConfig"]["customTeam" + to].AsArray().Add(mine); } code = 204; break;
+            // sohbet: Poyraz ve Defne ile yazışılmış, öbürleriyle hiç; Kapalı'ya yazmak için önce sohbet açılmalı
+            case "GET /lol-chat/v1/conversations":
+                res = new JsonArray(talks.Where(t => t.Key != "lobi" || lobby is not null).Select(t => (JsonNode)new JsonObject { ["id"] = t.Key == "lobi" ? "oda1@lol-parties.eu1.pvp.net" : t.Key, ["pid"] = t.Key == "lobi" ? "oda1@lol-parties.eu1.pvp.net" : t.Key, ["type"] = t.Key == "lobi" ? "customGame" : "chat", ["isMuted"] = false, ["unreadMessageCount"] = t.Value.Count(x => (string)x["fromPuuid"] != "p0" && !(bool)x["isHistorical"]), ["lastMessage"] = t.Value.LastOrDefault()?.DeepClone() }).ToArray()); break;
+            case "POST /lol-chat/v1/conversations": talks[(string)body["pid"]] = new(); res = body.DeepClone(); break;
+            case string x when x.Contains(" /lol-chat/v1/conversations/") && x.EndsWith("/messages"):
+                var cid = Uri.UnescapeDataString(p.Split('/')[4]); if (cid.StartsWith("oda1")) cid = "lobi";
+                if (!talks.TryGetValue(cid, out var talk)) { Fail(404, "RPC_ERROR"); break; }
+                if (m == "POST") { if ((string)body["body"] == "hata") { Fail(500, "RPC_ERROR"); break; } talk.Add(Msg("p0", (string)body["body"], 0)); res = talk[^1].DeepClone(); }
+                else res = new JsonArray(talk.Select(t => t.DeepClone()).ToArray());
+                break;
             case "GET /lol-chat/v1/friends":
-                JsonNode Fr(int id, string n, int ic, string av, string gs, string pr = "league_of_legends") => new JsonObject { ["summonerId"] = id, ["puuid"] = "f" + id, ["gameName"] = n, ["icon"] = ic, ["availability"] = av, ["product"] = pr, ["lol"] = new JsonObject { ["gameStatus"] = gs } };
+                JsonNode Fr(int id, string n, int ic, string av, string gs, string pr = "league_of_legends") => new JsonObject { ["summonerId"] = id, ["puuid"] = "f" + id, ["pid"] = "f" + id + "@eu1.pvp.net", ["gameName"] = n, ["icon"] = ic, ["availability"] = av, ["product"] = pr, ["lol"] = new JsonObject { ["gameStatus"] = gs } };
                 res = new JsonArray(Fr(71, "Poyraz", 588, "dnd", "inGame"), Fr(72, "Defne", 3150, "chat", "outOfGame"), Fr(73, "ÇokUzunİsimliArkadaşım", 907, "away", "outOfGame"), Fr(74, "Telefondaki", 29, "mobile", ""), Fr(75, "Kapalı", 29, "offline", "", ""), Fr(76, "Bora", 4568, "chat", "hosting_NORMAL")); break;
             case "POST /lol-lobby/v2/lobby/invitations":
                 lobby["invitations"] ??= new JsonArray(); foreach (var iv in body.AsArray()) lobby["invitations"].AsArray().Add(new JsonObject { ["toPuuid"] = "f" + (int)iv["toSummonerId"], ["state"] = "Pending" }); res = lobby["invitations"]; break;
