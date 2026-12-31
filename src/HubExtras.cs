@@ -163,6 +163,43 @@ public sealed partial class Hub
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Z0-9]+-(\d{8,12})\.rofl$")] private static partial System.Text.RegularExpressions.Regex ReplayName();
     [System.Text.RegularExpressions.GeneratedRegex("gameId\"?[:=] ?(\\d{8,12})\\b")] private static partial System.Text.RegularExpressions.Regex LogGame();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"GameID\((\d{8,12})\)")] private static partial System.Text.RegularExpressions.Regex PlayedGame();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\*\*LOCAL\*\* - Champion\([^)]*\) SkinID\((\d{1,4})\)")] private static partial System.Text.RegularExpressions.Regex PlayedSkin();
+    readonly HashSet<string> _skinLogs = [];
+    readonly object _skinGate = new();
+
+    /// <summary>Maçta takılan kostüm. Maç kaydında yok; oyunun kendi günlüğünden okunur ve günlük silinmeden saklanır.</summary>
+    JsonObject PlayedSkins(Lcu lcu)
+    {
+        lock (_skinGate)
+        {
+            var all = store.Read("skins.json") as JsonObject ?? new JsonObject(); bool added = false;
+            try
+            {
+                var logs = Path.Combine(lcu.Folder, "Logs", "GameLogs");
+                if (Directory.Exists(logs)) foreach (var f in Directory.EnumerateFiles(logs, "*_r3dlog.txt", SearchOption.AllDirectories))
+                {
+                    if (_skinLogs.Contains(f)) continue;
+                    using var r = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                    string game = "";
+                    for (int i = 0; i < 5000 && r.ReadLine() is { } line; i++)
+                    {
+                        if (game.Length == 0) { if (PlayedGame().Match(line) is { Success: true } g) game = g.Groups[1].Value; }
+                        else if (PlayedSkin().Match(line) is { Success: true } s) { all[game] = int.Parse(s.Groups[1].Value); added = true; _skinLogs.Add(f); break; }
+                    }
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromHours(2)) _skinLogs.Add(f); // tekrar izlemelerinde bu satır yok
+                }
+                if (added)
+                {
+                    foreach (var k in all.Select(x => x.Key).OrderByDescending(long.Parse).Skip(300).ToList()) all.Remove(k);
+                    store.Write("skins.json", all);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return all;
+        }
+    }
+
     readonly SemaphoreSlim _histGate = new(1, 1);
     string _histPhase = "";
 
@@ -202,7 +239,7 @@ public sealed partial class Hub
         if (phase is not ("None" or "Lobby" or "EndOfGame")) return;
         _ = Task.Run(async () =>
         {
-            try { await History(lcu); }
+            try { PlayedSkins(lcu); await History(lcu); }
             catch (Exception e) when (e is LcuException or HttpRequestException or OperationCanceledException or ObjectDisposedException or IOException or JsonException or UnauthorizedAccessException) { }
         });
     }
@@ -233,7 +270,7 @@ public sealed partial class Hub
         return new JsonObject
         {
             ["id"] = id, ["queue"] = QueueName(I(g, "queueId"), S(g, "gameMode")), ["length"] = I(g, "gameDuration"), ["at"] = Num(g, "gameCreation"),
-            ["players"] = new JsonArray(players)
+            ["skin"] = PlayedSkins(lcu)[id.ToString()]?.DeepClone(), ["players"] = new JsonArray(players)
         };
     }
 

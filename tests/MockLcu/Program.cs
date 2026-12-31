@@ -149,6 +149,8 @@ app.Run(async c =>
     }
     if (p.StartsWith("/lol-game-data/assets/") && !p.EndsWith(".json"))
     {
+        if (p.Contains("/v1/champion-splashes/")) { c.Response.StatusCode = 400; return; } // gerçek LoL bu adresi kaldırdı
+        p = p.Replace("/ASSETS/deneme/", "/v1/champion-splashes/");
         var r = await http.GetAsync("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default" + p["/lol-game-data/assets".Length..].ToLowerInvariant());
         c.Response.StatusCode = (int)r.StatusCode; c.Response.ContentType = r.Content.Headers.ContentType?.ToString();
         await c.Response.Body.WriteAsync(await r.Content.ReadAsByteArrayAsync()); return;
@@ -231,7 +233,6 @@ app.Run(async c =>
             case "POST /lol-matchmaking/v1/ready-check/decline": ready["playerResponse"] = "Declined"; code = 204; break;
             case "GET /lol-champ-select/v1/session": if (session is null) Fail(404, "No active delegate"); else res = session; break;
             case "GET /lol-champ-select/v1/pickable-champion-ids": res = new JsonArray(champs.AsArray().Select(x => (int)x["id"]).Where(i => i > 0 && i < 3000).Select(i => (JsonNode)i).ToArray()); break;
-            case "GET /lol-game-data/assets/v1/champions/103.json": res = JsonNode.Parse("{\"skins\":[{\"id\":103000,\"splashPath\":\"/yanlis.jpg\"},{\"id\":103027,\"splashPath\":\"/lol-game-data/assets/v1/champion-splashes/103/103027.jpg\",\"chromas\":[{\"id\":103030}]}]}"); break;
             case "GET /lol-champ-select/v1/disabled-champion-ids": res = new JsonArray(266); break;
             case "GET /lol-champ-select/v1/bannable-champion-ids": res = new JsonArray(-1); break; // gerçek istemci "hepsi" için böyle diyor
             case "GET /lol-champ-select/v1/skin-carousel-skins":
@@ -257,6 +258,9 @@ app.Run(async c =>
             case "GET /lol-perks/v1/inventory": res = new JsonObject { ["canAddCustomPage"] = canAdd }; break;
             case "POST /lol-perks/v1/pages": if (!canAdd) { Fail(400, "Max pages reached"); break; } var np = body.DeepClone(); np["id"] = nextPage++; np["isEditable"] = true; np["isValid"] = true; np["current"] = false; pages.Add(np); res = np; break;
             case "PUT /lol-perks/v1/currentpage": foreach (var x in pages) x["current"] = (int)x["id"] == (int)body; code = 204; break;
+            case var x when x.StartsWith("GET /lol-game-data/assets/v1/champions/"):
+                var chId = int.Parse(Path.GetFileNameWithoutExtension(p));
+                res = chId == 103 ? ahri.DeepClone() : new JsonObject { ["skins"] = new JsonArray(Enumerable.Range(0, 40).Select(n => (JsonNode)new JsonObject { ["id"] = chId * 1000 + n, ["splashPath"] = $"/lol-game-data/assets/ASSETS/deneme/{chId}/{chId * 1000 + n}.jpg" }).ToArray()) }; break;
             default:
                 var s = p.Split('/');
                 if (p.StartsWith("/lol-match-history/v1/games/")) res = Game((int)(long.Parse(s[^1]) - 9_100_000_000L), true);

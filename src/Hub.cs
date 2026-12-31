@@ -388,11 +388,17 @@ public sealed partial class Hub(Store store)
         var name = JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/activeplayername"))?.ToString();
         var me = (JsonNode.Parse(await Live.GetStringAsync("/liveclientdata/playerlist")) as JsonArray ?? []).FirstOrDefault(p => S(p, "riotId") == name || S(p, "summonerName") == name);
         if (string.IsNullOrEmpty(name) || me is null) return;
-        int id = champ * 1000 + I(me, "skinID");
-        var skins = (await lcu.TryGet($"/lol-game-data/assets/v1/champions/{champ}.json"))?["skins"] as JsonArray;
-        var skin = skins?.FirstOrDefault(k => I(k, "id") == id || (k?["chromas"] as JsonArray ?? []).Any(c => I(c, "id") == id));
-        if (S(skin, "splashPath") is { Length: > 0 } art) _game!["art"] = art;
+        if (await SkinArt(lcu, champ, champ * 1000 + I(me, "skinID")) is { } art) _game!["art"] = art;
     }
+
+    /// <summary>Kostümün büyük görseli; renk verilirse ait olduğu kostümünki, bulunamazsa ana kostümünki.</summary>
+    static async Task<string?> SkinArt(Lcu lcu, int champ, int id)
+    {
+        var skins = (await lcu.TryGet($"/lol-game-data/assets/v1/champions/{champ}.json"))?["skins"] as JsonArray ?? [];
+        var skin = skins.FirstOrDefault(k => I(k, "id") == id || (k?["chromas"] as JsonArray ?? []).Any(c => I(c, "id") == id));
+        return new[] { skin, skins.FirstOrDefault(k => I(k, "id") == champ * 1000) }.Select(k => S(k, "splashPath")).FirstOrDefault(a => a.Length > 0);
+    }
+    [System.Text.RegularExpressions.GeneratedRegex(@"/champion-splashes/(\d{1,6})/(\d{1,9})\.jpg$")] private static partial System.Text.RegularExpressions.Regex SplashPath();
 
     public static IEnumerable<JsonNode> Actions(JsonNode session) =>
         (session["actions"] as JsonArray ?? []).OfType<JsonArray>().SelectMany(g => g).OfType<JsonNode>();
@@ -597,7 +603,9 @@ public sealed partial class Hub(Store store)
         if (_lcu is not { } lcu) return null;
         try
         {
-            if (await lcu.GetBytes(path) is not { } img) return null;
+            // LoL bu adresi kaldırdı; görselin yeni yeri şampiyonun kendi kaydında yazıyor.
+            var real = SplashPath().Match(path) is { Success: true } m && await SkinArt(lcu, int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) is { } art ? art : path;
+            if (await lcu.GetBytes(real) is not { } img) return null;
             Directory.CreateDirectory(dir);
             var tmp = file + "." + Guid.NewGuid().ToString("N");
             await File.WriteAllBytesAsync(tmp, img.data);

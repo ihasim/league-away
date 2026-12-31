@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const img = p => p ? `/img?p=${encodeURIComponent(p)}` : '';
-const splash = id => id ? img(`/lol-game-data/assets/v1/champion-splashes/${id}/${id}000.jpg`) : '';
+const splash = (id, skin = 0) => id ? img(`/lol-game-data/assets/v1/champion-splashes/${id}/${id * 1000 + skin}.jpg`) : '';
 // Telefon uygulamasının içindeysek titreşim ve yeniden bağlanma yerel taraftan yapılır.
 const iosBridge = window.webkit?.messageHandlers?.lot;
 const inApp = !!(window.LoTNative || iosBridge);
@@ -36,7 +36,7 @@ function answered() {
 function showPing() {
   const el = $('ping'); if (!el) return;
   const ms = online && pings.length ? Math.max(1, Math.round([...pings].sort((a, b) => a - b)[pings.length >> 1])) : 0;
-  el.textContent = ms ? ms + ' ms' : '';
+  el.textContent = ms ? (ms > 999 ? '999+' : ms) + ' ms' : '';
   el.className = ms > 250 ? 'bad' : ms > 100 ? 'mid' : '';
 }
 async function pair() {
@@ -108,8 +108,8 @@ function transition(old) {
   if (inChat() ? ['ReadyCheck', 'ChampSelect', 'Reconnect'].includes(S.phase) || view === 'lobby' && !S.lobby?.chat : S.lobby || !['None', 'GameStart', 'InProgress', 'WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase)) view = '';
   const word = S.lobby?.chat?.at(-1); if (word && !word.mine && view !== 'lobby' && old.lobby?.chat && word.id !== old.lobby.chat.at(-1)?.id) buzz([120]);
   if (S.chat?.unread > (old.chat?.unread ?? 99)) buzz([120]);
-  if ((view === 'chats' || chatId()) && !document.hidden && !sending && (S.chat?.last !== old.chat?.last || Date.now() - chatAt > 5000)) loadChat();
-  if (S.lobby || ['GameStart', 'InProgress', 'ChampSelect'].includes(S.phase)) homeTab = 0; // dönünce ana sayfadan başla
+  if ((view === 'chats' || chatId() || homeTab === 2 && pagerEl) && !document.hidden && !sending && (S.chat?.last !== old.chat?.last || Date.now() - chatAt > 5000)) loadChat();
+  if (S.lobby || ['GameStart', 'InProgress', 'ChampSelect'].includes(S.phase)) homeTab = 0, pageTops = [0, 0, 0]; // dönünce ana sayfadan başla
   if (S.invites?.some(i => !old.invites?.some(o => o.id === i.id))) buzz([200, 100, 200]);
   if (!now && was) { tab = 'play'; closeSheet(); }
   if (!now) { picked = 0; pickedMode = ''; if (was) { draft = null; dirty = false; } return; }
@@ -232,8 +232,9 @@ function morph(from, to) {
     if (o.nodeName !== n.nodeName || o.dataset?.k !== n.dataset?.k) return o.replaceWith(n);
     if (n.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
     if (n.nodeName === 'IMG' && o.getAttribute('src') !== n.getAttribute('src')) o.removeAttribute('data-bad');
+    const seen = n.nodeName === 'IMG' && o.classList.contains('in') && o.getAttribute('src') === n.getAttribute('src'); // yüklenmiş görsel yeniden çizimde kaybolmasın
     for (const x of [...o.attributes]) if (!n.hasAttribute(x.name) && x.name !== 'data-bad') o.removeAttribute(x.name);
-    for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value) o.setAttribute(x.name, x.value);
+    for (const x of n.attributes) if (o.getAttribute(x.name) !== x.value + (seen && x.name === 'class' ? ' in' : '')) o.setAttribute(x.name, x.value + (seen && x.name === 'class' ? ' in' : ''));
     morph(o, n);
   });
   a.slice(b.length).forEach(x => x.remove());
@@ -248,7 +249,7 @@ const ICON = {
 };
 const COLOR = { 8000: '#e0bd78', 8100: '#ee5a5a', 8200: '#9fa8ff', 8300: '#4fc3d6', 8400: '#8fd67c' };
 let lastTab = '';
-const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt="${esc(by.champ[id]?.name)}" loading="lazy">`;
+const champImg = id => `<img src="${img(by.champ[id]?.squarePortraitPath)}" alt="${esc(by.champ[id]?.name)}" loading="lazy" decoding="async">`;
 
 // Ad yazısı: hazır font değil, kendi çizdiğimiz harfler.
 const LOGO = `<svg viewBox="0 0 256 47" role="img" aria-label="League Away"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="38"><stop stop-color="#fff0c4"/><stop offset=".55" stop-color="#ecc06a"/><stop offset="1" stop-color="#c98a35"/></linearGradient></defs>
@@ -270,8 +271,8 @@ function render() {
   if (c || !usable) renderAsk(usable ? c : null); else renderInvite();
   if ($('flist')) { if (usable && S.friends) put($('flist'), friendList()); else closeSheet(); }
   if (shown === 'play') { playBar = ''; renderPlay(usable); put($('bar'), playBar); }
-  if (!renderDock(usable && shown === 'play') && !c) put($('tabs'), '');
   else if (!['champs', 'runes'].includes(shown)) put($('bar'), '');
+  if (!renderDock(usable && shown === 'play') && !c) put($('tabs'), '');
   if (shown === 'champs') renderChamps(c);
   if (shown === 'runes') renderRunes(c);
   if (shown === 'skins') renderSkins(c);
@@ -320,7 +321,7 @@ function renderHead(c, usable) {
   const h = $('head');
   if (!c || !usable) {
     h.className = '';
-    put(h, `<div class="status"><b class="brand">${LOGO}</b>${usable ? chatBtn() : ''}<span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
+    put(h, `<div class="status"><b class="brand">${LOGO}</b><span id="ping"></span><span class="dotline ${usable && S.connected ? 'on' : ''}" role="img" aria-label="${usable && S.connected ? 'LoL bağlı' : 'LoL bağlı değil'}"></span></div>`);
     return showPing();
   }
   const [text, cls] = headline(c);
@@ -406,7 +407,7 @@ function renderPlay(usable) {
   const L = S.lobby;
   if (!L) return put(el, home());
   if (p === 'Matchmaking' || S.search?.isCurrentlyInQueue) {
-    return put(el, `<div class="ready"><h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
+    return put(el, `<div class="ready">${chatBtn()}<h1>Maç aranıyor</h1><div class="radar"><i></i><i></i><i></i><div class="clock" id="qtime"></div></div>
       <button class="big alt" data-do="cancel">Aramayı durdur</button>${autoBtn()}${lobbyTalk()}</div>`), tick();
   }
   const queue = D?.queues.find(q => q.id === L.queueId), name = L.practice ? 'Antrenman modu' : L.custom ? 'Özel oyun' : queue?.description || 'Lobi';
@@ -416,7 +417,7 @@ function renderPlay(usable) {
   if (L.first === 'FILL' || !roles) roleSlot = 'first';
   const other = roleSlot === 'first' ? '' : L.first, cur = roleSlot === 'first' ? L.first : L.second;
   const slot = (n, v) => `<button class="rslot ${n} ${roleSlot === n ? 'on' : ''}" data-rs="${n}" aria-label="${n === 'first' ? 'Birinci' : 'İkinci'} rol: ${POS[v] || 'seçilmedi'}">${POS[v] ? roleImg(v, roleSlot === n) : '<i>+</i>'}</button>`;
-  put(el, `<div class="lobby"><h1><img src="${img(GM + mapOf(queue).icon)}" alt="">${esc(name)}</h1>
+  put(el, `<div class="lobby">${chatBtn()}<h1><img src="${img(GM + mapOf(queue).icon)}" alt="">${esc(name)}</h1>
     ${!L.teams ? `<div class="self">${medal(me)}${nick(me)}</div>` : S.friends ? `<button class="go invite" data-k="inv" data-invites>${ICON.add}Arkadaş davet et</button>` : ''}
     ${L.positions ? `<div class="rslots">${slot('first', L.first)}${roles && L.first !== 'FILL' ? slot('second', L.second) : ''}</div>
     <div class="rolebar">${Object.keys(POS).map(k => `<button class="${cur === k ? 'on' : ''}" data-role="${roleSlot}" data-v="${k}" aria-label="${POS[k]}" ${k === other && k !== 'FILL' ? 'disabled' : ''}>${roleImg(k, cur === k)}</button>`).join('')}</div>` : ''}
@@ -503,7 +504,7 @@ async function read(name, body = {}) {
   } catch { return { error: 'Bilgisayara ulaşılamadı.' }; }
 }
 async function openView(v) {
-  const box = document.querySelector('main'); if (view === 'history') listAt = box.scrollTop; else if (pagerEl) listAt = pagerEl.children[1].scrollTop;
+  const box = document.querySelector('main'); if (view === 'history') listAt = box.scrollTop; else if (pagerEl) pageTops = [...pagerEl.children].map(x => x.scrollTop);
   const top = v === 'history' && view ? listAt : 0; // maçtan dönünce listede kaldığın yer
   view = v; shownPl = -1; endOf = '';
   go(() => { render(); box.scrollTop = top; if (inChat()) { endOf = ''; toEnd(); } });
@@ -546,7 +547,7 @@ function matchView() {
       <span class="items">${p.items.map(x => `<i>${x ? pic(x.icon, x.name) : ''}</i>`).join('')}</span></span>
       ${on ? `<span class="more" data-k="more"><span class="kit">${p.spells.map(s => pic(by.spell[s]?.iconPath, by.spell[s]?.name)).join('')}${pic(by.perk[p.rune]?.iconPath, by.perk[p.rune]?.name)}${pic(by.style[p.sub]?.iconPath, by.style[p.sub]?.name)}</span>${stat(p.cs, 'minyon')}${stat(p.gold, 'altın')}${stat(p.damage, 'hasar')}</span>` : ''}</button>`;
   };
-  return `<div class="mhero ${tone(me.result)}" data-k="hero"><img class="art" src="${splash(me.champion)}" alt="">${backBtn(gameOn() ? 'history' : '')}<div><h1>${verdict(me.result)}</h1><p>${esc(g.queue)} · ${mmss(g.length)} · ${ago(g.at)}</p></div></div>
+  return `<div class="mhero ${tone(me.result)}" data-k="hero"><img class="art" src="${splash(me.champion, g.skin || 0)}" alt="">${backBtn(gameOn() ? 'history' : '')}<div><h1>${verdict(me.result)}</h1><p>${esc(g.queue)} · ${mmss(g.length)} · ${ago(g.at)}</p></div></div>
     ${teams.map((t, i) => `<div class="mteam ${tone(t[0].result)}" data-k="t${i}"><h2>${arena ? verdict(t[0].result) : t.includes(me) ? 'Takımın' : 'Rakip'}${arena ? '' : `<span>${t.reduce((n, p) => n + p.k, 0)} skor</span>`}</h2>${t.map(row).join('')}</div>`).join('')}`;
 }
 const home = (over = '') => view === 'history' ? historyView() : view === 'chats' ? chatsView() : view === 'lobby' ? lobbyChatView() : chatId() ? chatView() : view ? matchView() : pager(over + (mapSel ? '' : strip()) + queues());
@@ -596,12 +597,12 @@ function toEnd() { // yeni mesaj gelince ya da sohbet açılınca en alta
   if (key === endOf) return;
   endOf = key; const m = document.querySelector('main'); m.scrollTop = m.scrollHeight;
 }
-function chatsView() {
-  const top = `<div class="vtop" data-k="top">${backBtn('')}<h1>Sohbet</h1></div>`;
-  if (!chats) return top + empty('Yükleniyor', '');
-  if (chats.error) return top + empty('Sohbet açılamadı', esc(chats.error));
-  if (!chats.length) return top + empty('Arkadaş listen boş', '');
-  return top + `<div class="matches" data-k="chats">${chats.map(p => `<button class="match pal ${chatTone(p)}" data-k="${esc(p.id)}" data-view="chat:${esc(p.id)}"><span class="mface">${chatFace(p)}</span><span class="mid"><b>${esc(p.name)}</b><span>${chatState(p)}</span></span>${p.unread ? '<i class="new" role="img" aria-label="Yeni mesaj"></i>' : ''}</button>`).join('')}</div>`;
+function chatsView() { return `<div class="vtop" data-k="top">${backBtn('')}<h1>Sohbet</h1></div>` + palList(); }
+function palList() {
+  if (!chats) return empty('Yükleniyor', '');
+  if (chats.error) return empty('Sohbet açılamadı', esc(chats.error));
+  if (!chats.length) return empty('Arkadaş listen boş', '');
+  return `<div class="matches" data-k="chats">${chats.map(p => `<button class="match pal ${chatTone(p)}" data-k="${esc(p.id)}" data-view="chat:${esc(p.id)}"><span class="mface">${chatFace(p)}</span><span class="mid"><b>${esc(p.name)}</b><span>${chatState(p)}</span></span>${p.unread ? '<i class="new" role="img" aria-label="Yeni mesaj"></i>' : ''}</button>`).join('')}</div>`;
 }
 const clock = t => new Date(t).toLocaleTimeString('tr', { hour: '2-digit', minute: '2-digit' });
 const when = t => {
@@ -610,7 +611,7 @@ const when = t => {
 };
 function chatView() {
   const id = chatId(), t = talks[id], p = t?.who || (Array.isArray(chats) && chats.find(x => x.id === id));
-  const top = `<div class="vtop who ${p ? chatTone(p) : ''}" data-k="top">${backBtn('chats')}${p ? `<span class="mface">${chatFace(p)}</span><div><h1>${esc(p.name)}</h1><span>${chatState(p)}</span></div>` : ''}</div>`;
+  const top = `<div class="vtop who ${p ? chatTone(p) : ''}" data-k="top">${backBtn(atHome() ? '' : 'chats')}${p ? `<span class="mface">${chatFace(p)}</span><div><h1>${esc(p.name)}</h1><span>${chatState(p)}</span></div>` : ''}</div>`;
   if (!t) return top + empty('Yükleniyor', '');
   if (!t.list) return top + empty('Sohbet açılamadı', esc(t.error));
   return top + talkBox(t.list, id);
@@ -635,11 +636,17 @@ window.visualViewport?.addEventListener('resize', () => {
   if (on) { const m = document.querySelector('main'); m.scrollTop = m.scrollHeight; }
 });
 document.addEventListener('focusout', e => { if (e.target.id === 'msg') document.body.classList.remove('kb'); });
-// ---------- ana sayfa ve profil sekmeleri ----------
-let homeTab = 0, pagerEl = null, histAt = 0, dockSmall = false; // homeTab: 0 ana sayfa, 1 profil
+// ---------- ana sayfa, profil ve sohbet sekmeleri ----------
+let homeTab = 0, pagerEl = null, histAt = 0, dockSmall = false; // homeTab: 0 ana sayfa, 1 profil, 2 sohbet
+let pageTops = [0, 0, 0]; // bir maça ya da sohbete girip dönünce kaldığın yer
+const atHome = () => ['WaitingForStats', 'PreEndOfGame', 'EndOfGame'].includes(S.phase) || !S.lobby && !gameOn(); // alt çubuklu ana ekran; sohbet orada sekme, diğer ekranlarda sağ üstte tuş
+const freshen = n => { if (n === 1) loadHist(); else if (n === 2 && pagerEl && !view) loadChat(); };
 const lastTop = new WeakMap();
-const pager = first => `<div class="pager" data-k="pager"><div class="page" data-k="home">${first}</div><div class="page" data-k="me">${S.me ? `<div class="self" data-k="self">${medal(S.me)}<b>${esc(S.me.name)}</b></div>` : ''}<h2 data-k="h">Son maçlar</h2>${matchList()}</div></div>`;
-const dock = () => `<button data-home="0" data-k="h0" class="${homeTab ? '' : 'on'}" aria-label="Ana sayfa" aria-current="${!homeTab}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.500a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg></button><button data-home="1" data-k="h1" class="${homeTab ? 'on' : ''}" aria-label="Profil" aria-current="${!!homeTab}">${S.me?.icon ? `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${S.me.icon}.jpg`)}" alt="">` : `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON.champs}</svg>`}</button><i></i>`;
+const pager = first => `<div class="pager" data-k="pager"><div class="page" data-k="home">${first}</div><div class="page" data-k="me">${S.me ? `<div class="self" data-k="self">${medal(S.me)}<b>${esc(S.me.name)}</b></div>` : ''}<h2 data-k="h">Son maçlar</h2>${matchList()}</div><div class="page" data-k="pals"><h2 data-k="h">Sohbet</h2>${palList()}</div></div>`;
+const dockBtn = (n, name, pic) => `<button data-home="${n}" data-k="h${n}" class="${homeTab === n ? 'on' : ''}" aria-label="${name}" aria-current="${homeTab === n}">${pic}</button>`;
+const dock = () => dockBtn(0, 'Ana sayfa', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8.500a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>')
+  + dockBtn(1, 'Profil', S.me?.icon ? `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${S.me.icon}.jpg`)}" alt="">` : `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON.champs}</svg>`)
+  + dockBtn(2, 'Sohbet' + (S.chat?.unread ? `, ${S.chat.unread} yeni` : ''), BUBBLE + (S.chat?.unread ? `<em>${S.chat.unread}</em>` : '')) + '<i></i>';
 async function loadHist() {
   if (Date.now() - histAt < 8000) return;
   histAt = Date.now();
@@ -651,10 +658,11 @@ function renderDock(on) {
   const nav = $('tabs'), p = on ? $('play').querySelector('.pager') : null;
   nav.className = p ? 'dock' + (dockSmall ? ' small' : '') : '';
   if (!p) { pagerEl = null; dockSmall = false; return false; }
-  put(nav, dock());
+  put(nav, dock()); slide(homeTab);
   if (p !== pagerEl) {
-    pagerEl = p; p.scrollLeft = homeTab * p.clientWidth; nav.style.setProperty('--p', homeTab);
-    if (homeTab) { p.children[1].scrollTop = listAt; loadHist(); }
+    pagerEl = p; p.scrollLeft = homeTab * p.clientWidth;
+    [...p.children].forEach((x, i) => { x.scrollTop = pageTops[i]; });
+    setTimeout(() => { loadHist(); freshen(2); }, 700); // listeler sekmeye geçmeden hazır olsun
   }
   return true;
 }
@@ -666,20 +674,24 @@ function goHome(n) {
   if (n === homeTab) return p.children[n].scrollTo({ top: 0, behavior: how }); // açık sekmeye basınca başa dön
   p.scrollTo({ left: n * p.clientWidth, behavior: how });
 }
+const slide = x => { const i = $('tabs').querySelector('i'); if (i) i.style.transform = `translate3d(${x * 100}%,0,0)`; }; // yalnızca seçili işaret kayar, çubuk yeniden hesaplanmaz
 $('play').addEventListener('scroll', e => {
   const t = e.target;
   if (t === pagerEl && t.clientWidth) { // yana: seçili işaret parmakla birlikte kayar
-    const x = Math.min(1, Math.max(0, t.scrollLeft / t.clientWidth)), n = Math.round(x);
-    $('tabs').style.setProperty('--p', x);
-    if (x > .02) loadHist();
-    if (n !== homeTab) { homeTab = n; shrink(false); put($('tabs'), dock()); }
+    const x = Math.min(2, Math.max(0, t.scrollLeft / t.clientWidth)), n = Math.round(x);
+    if (n !== homeTab) {
+      homeTab = n; shrink(false);
+      for (const b of $('tabs').querySelectorAll('button')) { const on = +b.dataset.home === n; b.classList.toggle('on', on); b.setAttribute('aria-current', on); }
+      setTimeout(() => { if (homeTab === n) freshen(n); }, 500); // liste, kaydırma bittikten sonra tazelenir
+    }
+    slide(x);
   } else if (t.classList?.contains('page')) { // aşağı inince küçül, yukarı çıkınca büyü; uçlardaki esneme sayılmaz
     const y = t.scrollTop, was = lastTop.get(t) ?? 0, end = t.scrollHeight - t.clientHeight;
     if (y <= 4) { lastTop.set(t, 0); return shrink(false); }
-    if (y >= end - 2 || Math.abs(y - was) < 6) return;
+    if (y >= end - 2 || Math.abs(y - was) < 12) return;
     lastTop.set(t, y); shrink(y > was);
   }
-}, true);
+}, { capture: true, passive: true });
 addEventListener('resize', () => { if (pagerEl) pagerEl.scrollLeft = homeTab * pagerEl.clientWidth; });
 // ---------- gelen davet ----------
 const faceIcon = id => id ? `<img src="${img(`/lol-game-data/assets/v1/profile-icons/${id}.jpg`)}" alt="">` : '';
