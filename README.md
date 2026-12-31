@@ -1,33 +1,56 @@
+<div align="center">
+
+<img src="docs/simge.png" width="120" alt="">
+
 # League Away
 
-Telefondan LoL istemcisini yönet: sıra başlat, maçı kabul et, yasakla/seç, rünü tek tek diz, kostüm, renk ve büyü seç.
+**Sıradayken masada beklemene gerek yok.**<br>
+League of Legends istemcini telefonundan yönet.
 
-## Kullanım
-1. Bilgisayarda `dist/LeagueAway.exe` dosyasını aç (LoL'den önce ya da sonra fark etmez).
-2. Sorarsa "Güvenlik duvarına izin ver" düğmesine bas.
-3. Telefonu aynı Wi-Fi'a bağla, telefondaki uygulamayı aç. Penceredeki QR'ı okut ya da 6 haneli kodu gir. Bir kez yapman yeterli.
+<img src="docs/ekranlar.png" width="760" alt="Mod seçimi, şampiyon seçimi ve kostüm ekranı">
 
-Exe için .NET 11 (ASP.NET Core + Desktop Runtime) gerekir.
+</div>
 
-## Yapı
-- `src/Lcu.cs`: LoL istemcisinin yerel API bağlantısı (127.0.0.1, oyun belleğine dokunmaz)
-- `src/Hub.cs`: durum takibi ve telefondan gelen komutlar (yalnızca burada yazılı komutlar çalışır)
-- `src/Program.cs`: telefona sayfayı sunan yerel sunucu, eşleştirme
-- `src/MainForm.cs`, `src/panel/panel.html`: QR'ı ve kodu gösteren bilgisayar penceresi (WebView2)
-- `src/wwwroot/`: telefon arayüzü
-- `tests/MockLcu/`: maça girmeden denemek için sahte istemci (test ortam değişkenleri: `LOT_DATA`, `LOT_LOCKFILE`, `LOT_LOCAL=1`)
+## Neler yapabilirsin
 
-Ayarlar ve kayıtlı rünler `%APPDATA%\LoLOnToilet` içinde.
+- Mod seç, sıraya gir, maçı kabul et
+- Arkadaşlarını davet et; özel oyun ve antrenman kur, bot ekle
+- Şampiyon yasakla, seç ve takas et
+- Rünlerini, büyülerini, kostümünü ve rengini ayarla
 
-## Derleme
-    dotnet publish src -c Release -p:PublishSingleFile=true -o dist
+## Kurulum
 
-## Not
-Riot'un onayladığı bir ürün değildir. Başkalarına dağıtmadan önce Riot Developer Portal'a kaydetmek gerekir.
+Dosyaların hepsi [Sürümler](../../releases/latest) sayfasında.
 
-## Telefon uygulamaları
-- `mobile/shared/connect.html`: iki uygulamanın ortak bağlantı ekranı (QR ya da kod)
-- `mobile/android/`, `mobile/ios/`: bilgisayarı ağda bulan, eşleşen ve arayüzü açan ince uygulamalar
-- `.github/workflows/mobile.yml`: APK ve (imzasız) IPA üretir, emülatör ve simülatörde dener
+| | |
+|---|---|
+| **Bilgisayar** | `LeagueAway.exe` dosyasını aç, sorarsa güvenlik duvarına izin ver. |
+| **Android** | `LeagueAway.apk` dosyasını telefona kur. |
+| **iPhone** | `LeagueAway.ipa` dosyasını [Sideloadly](https://sideloadly.io) ile kendi Apple hesabınla yükle. Ücretsiz hesapta 7 günde bir yenilenir. |
 
-Android imza anahtarı `mobile/android/release.p12` depoya girmez. Kaybolursa güncelleme için uygulamayı silip yeniden kurmak gerekir.
+Telefonu bilgisayarla aynı Wi-Fi'a bağla, uygulamada **QR okut**'a bas. Bunu bir kez yapman yeterli.
+
+> Bilgisayarda [.NET 11](https://dotnet.microsoft.com/download/dotnet/11.0) kurulu olmalı: Desktop Runtime ve ASP.NET Core Runtime.
+
+## Güvenlik
+
+Telefon ve bilgisayar yalnızca kendi ağında konuşur, araya bir sunucu girmez. LoL şifren istenmez, oyunun belleğine dokunulmaz.
+
+<details>
+<summary>Geliştiriciler için</summary>
+
+- `src/`: bilgisayar programı (C#, WinForms, Kestrel) ve telefon arayüzü (`src/wwwroot`)
+- `mobile/`: Android ve iPhone uygulamaları, GitHub Actions'ta derlenir
+- `tests/MockLcu/`: maça girmeden denemek için sahte istemci
+
+```
+dotnet publish src -c Release -p:PublishSingleFile=true -o dist
+```
+
+Ayarlar `%APPDATA%\LeagueAway` klasöründe durur.
+
+</details>
+
+---
+
+<sub>League Away, Riot Games tarafından onaylanmamıştır ve Riot Games'in ya da League of Legends'ın resmî görüşlerini yansıtmaz. League of Legends ve Riot Games, Riot Games, Inc.'in ticari markalarıdır.</sub>
