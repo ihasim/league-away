@@ -8,7 +8,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using QRCoder;
 
-namespace LoLOnToilet;
+namespace LeagueAway;
 
 /// <summary>
 /// QR'ı, kodu ve durumu gösteren pencere. Arayüzü gömülü panel.html; ağa hiç açılmaz,

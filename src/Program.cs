@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace LoLOnToilet;
+namespace LeagueAway;
 
 static class Program
 {
@@ -19,7 +19,7 @@ static class Program
     static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        using var mutex = new Mutex(true, "LoLOnToilet-" + (Environment.GetEnvironmentVariable("LOT_DATA")?.GetHashCode(StringComparison.Ordinal) is null ? "main" : "test"), out var first);
+        using var mutex = new Mutex(true, "LeagueAway-" + (Environment.GetEnvironmentVariable("LOT_DATA")?.GetHashCode(StringComparison.Ordinal) is null ? "main" : "test"), out var first);
         if (!first) { MessageBox.Show("League Away zaten açık. Saatin yanındaki simgelere bak.", "League Away"); return; }
 
         var store = new Store();

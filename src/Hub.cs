@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace LoLOnToilet;
+namespace LeagueAway;
 
 /// <summary>İstemciyi izler, telefona giden durumu üretir ve telefondan gelen komutları uygular.</summary>
 public sealed class Hub(Store store)

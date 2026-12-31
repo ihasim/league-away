@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace LoLOnToilet;
+namespace LeagueAway;
 
 public sealed class LcuException(int status, string message) : Exception(message)
 {

@@ -2,9 +2,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace LoLOnToilet;
+namespace LeagueAway;
 
-/// <summary>Ayarlar, şampiyon rün kayıtları ve önbellek (%APPDATA%\LoLOnToilet).</summary>
+/// <summary>Ayarlar, şampiyon rün kayıtları ve önbellek (%APPDATA%\LeagueAway).</summary>
 public sealed class Store
 {
     readonly object _gate = new();
@@ -36,7 +36,7 @@ public sealed class Store
     public Store()
     {
         Dir = Environment.GetEnvironmentVariable("LOT_DATA")
-              ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LoLOnToilet");
+              ?? Home(Environment.GetEnvironmentVariable("LOT_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
         Directory.CreateDirectory(Dir);
         if (Read("settings.json") is JsonObject s)
         {
@@ -45,6 +45,15 @@ public sealed class Store
         }
         if (Token.Length < 20) NewToken();
         if (Read("presets.json") is JsonArray p) _presets = p;
+    }
+
+    /// <summary>Ayar klasörü. Programın eski adıyla açılmış klasör varsa bir kez yeni ada taşınır.</summary>
+    static string Home(string root)
+    {
+        string dir = Path.Combine(root, "LeagueAway"), old = Path.Combine(root, "LoLOnToilet");
+        if (Directory.Exists(dir) || !Directory.Exists(old)) return dir;
+        try { Directory.Move(old, dir); return dir; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return old; } // eski program hâlâ açık
     }
 
     public void NewToken()
