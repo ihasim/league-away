@@ -1,3 +1,4 @@
+# Derleme çıktıları ve imza anahtarı depoya girmez
 bin/
 obj/
 dist/
