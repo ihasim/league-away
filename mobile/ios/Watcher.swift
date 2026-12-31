@@ -65,7 +65,8 @@ final class Watcher: NSObject, UNUserNotificationCenterDelegate {
     }
 
     // Düğmeye basılınca uygulama açılmadan yanıt gider; bildirimin kendisine basılınca uygulama açılır.
-    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+    // Ana iş parçacığında bitmeli; yoksa UIKit uygulamayı kapatır ve sonraki maçın bildirimi gelmez.
+    @MainActor func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         let id = r.actionIdentifier
         guard id == "accept" || id == "decline" else { return }
         if await call("/api/do/\(id)", post: true, 6).code != 200 {

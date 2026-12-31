@@ -7,15 +7,23 @@ let port = 8777
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         app.isIdleTimerDisabled = true // maç beklerken ekran kapanmasın
-        let w = UIWindow(frame: UIScreen.main.bounds)
+        Watcher.shared.setUp()
+        return true
+    }
+}
+
+/// iOS 27 SDK'sı pencereyi sahne üzerinden ister; yoksa uygulama açılışta kapanır. Adı Info.plist'te geçer.
+@objc(SceneDelegate)
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let s = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: s)
         w.rootViewController = MainController()
         w.makeKeyAndVisible()
         window = w
-        Watcher.shared.setUp()
-        return true
     }
 }
 
@@ -124,7 +132,7 @@ final class MainController: UIViewController, WKScriptMessageHandler, WKNavigati
                     let r = await request(h, "/api/pair", ["token": token], 4)
                     if Task.isCancelled { return }
                     if r.code == 204 { return open(h, token) }
-                    if r.code == 401 { refused = true }
+                    if r.code == 401, h == host { refused = true } // ağdaki başka bir bilgisayar eşleşmeyi sildiremesin
                 }
                 if Task.isCancelled { return }
             }

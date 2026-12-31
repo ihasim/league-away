@@ -54,7 +54,7 @@ function draw() {
 function mode(isBusy, saved) {
   busy = isBusy; document.body.classList.toggle('busy', isBusy);
   $('form').hidden = isBusy && saved; $('manual').hidden = isBusy; $('cancel').hidden = !(isBusy && saved);
-  if (isBusy) $('more').hidden = true;
+  $('more').hidden = isBusy || !$('host').value; // yazılan adres başarısız denemeden sonra kaybolmasın
   $('title').textContent = isBusy ? 'Bilgisayar aranıyor' : 'Bilgisayarını bağla';
   $('scan').hidden = $('or').hidden = isBusy;
 }
@@ -67,7 +67,7 @@ window.lotEvent = (state, saved) => {
 };
 $('code').addEventListener('input', () => {
   $('code').value = $('code').value.replace(/\D/g, '').slice(0, 6); $('msg').textContent = ''; draw();
-  if ($('code').value.length === 6 && !busy) { $('code').blur(); native({ cmd: 'code', code: $('code').value, host: $('more').hidden ? '' : $('host').value.trim() }); }
+  if ($('code').value.length === 6 && !busy) { $('code').blur(); native({ cmd: 'code', code: $('code').value, host: $('more').hidden ? '' : $('host').value.trim().replace(/,/g, '.') }); }
 });
 $('code').addEventListener('focus', draw); $('code').addEventListener('blur', draw);
 $('form').addEventListener('submit', e => e.preventDefault());
