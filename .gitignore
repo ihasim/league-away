@@ -9,3 +9,9 @@ mobile/ios/Payload/
 mobile/ios/sim/
 *.ipa
 *.apk
+
+# Kişisel notlar ve deneme verisi yalnız bu bilgisayarda
+CLAUDE.md
+notlar/
+tests/veri/
+tests/dene.sh
